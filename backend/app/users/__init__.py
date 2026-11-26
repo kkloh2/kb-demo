@@ -1,28 +1,19 @@
-"""Users: Data Hub's own record of each person, keyed by LAN ID, and their roles.
+"""Users, user groups, and access: who may do what, on which node of which system.
 
-    models.py   users, departments (org units), roles, user_system_roles, user_org_unit_roles
-    hooks.py    the auth sign-in hooks: record_sign_in (create or refresh the user, give PUBLIC)
-                and add_roles_claim (put system_roles and org_unit_roles in the token)
-    service.py  lookups; create/update/delete departments; upsert/delete users; set a user's roles in a department;
-                the rules about roles; reading a caller's roles from their token
-    seed.py     system admins from settings.bootstrap_system_admins (start-up, when there are none);
-                demo departments RISK and HR
-    routers/    endpoints, one router per resource (departments.py, users.py):
-                  /api/departments                         GET, POST; GET, PUT, DELETE /{code}
-                                                                                       system admin
-                  /api/users                               GET                         system admin
-                  /api/roles, /api/roles/{code}            GET (read-only)             system admin
-                  /api/users/{lan_id}                      GET, PUT, DELETE            system admin
-                  /api/departments/{code}/users/{lan_id}   PUT, DELETE                 system admin OR that
-                                                                                       department's admin
-    authorization.py  @SystemRoles(...) and @OrgUnitRoles(..., department="code"): endpoint guards
-                reading the token's roles; stacked on one endpoint they combine with OR
-    schemas.py  request and response bodies
+    catalog.py        systems, their hierarchy levels, permissions and roles, defined in code
+    models.py         the tables (users, user_group, group_member, source_system, hierarchy_level,
+                      hierarchy_node, permission, role, role_permission, node_grant)
+    seed.py           start-up: sync the catalogue into the database, create each system's root node
+                      and the EVERYONE group; bootstrap administrators when nobody active is one
+    access.py         the check (may X do P at node N?), the navigation modules, granting and
+                      removing roles, the auto USER grant and the last-administrator rule
+    authorization.py  @Can(P.X, at=Root(...) | Param("node_id")): endpoint guards, OR when stacked
+    service.py        users (add, edit, deactivate, reactivate; never deleted) and groups (owners, members)
+    hooks.py          the auth sign-in hook: refuse inactive users, create or refresh the user
+    schemas.py        request and response bodies
+    routers/          /api/me/access, /api/users, /api/groups, /api/systems, /api/roles,
+                      /api/nodes/{id}/grants
 
-Token claims added at sign-in:
-    "system_roles":   ["PUBLIC", "SYSTEM_ADMIN"]
-    "org_unit_roles": {"RISK": ["CHECKER", "VIEWER"], "HR": ["VIEWER"]}
-
-Depends on auth (Identity, and later CurrentUser for its endpoints); auth never imports users.
-Planned here: deactivating users (refuse sign-in from hooks.record_sign_in).
+Access is read from the database on every request; the token carries identity only.
+Depends on auth (Identity, CurrentUser, revoke_sessions) and audit (record); neither imports users.
 """

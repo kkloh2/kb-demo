@@ -7,9 +7,16 @@ _tmp = Path(tempfile.mkdtemp(prefix="datahub-test-"))
 DIRECTORY_FILE = _tmp / "ldap-directory.yaml"
 os.environ["DATAHUB_DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
 os.environ["DATAHUB_ENVIRONMENT"] = "test"
+os.environ["DATAHUB_KNOWLEDGE_BASE_DIR"] = str(_tmp / "knowledge-bases")
+os.environ["DATAHUB_KNOWLEDGE_BASE_SCHEDULER"] = "false"
+os.environ["DATAHUB_KNOWLEDGE_BASE_SYNC_INLINE"] = "true"
 os.environ["DATAHUB_LDAP_DIRECTORY_FILE"] = str(DIRECTORY_FILE)
 
 import pytest  # noqa: E402
+
+from app.core.config import Settings  # noqa: E402
+
+Settings.model_config["env_file"] = None  # tests never read the developer's backend/.env
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db.session import reset_database  # noqa: E402
@@ -30,8 +37,14 @@ users:
     email: alex.tan@datahub.local
     department: Risk Management
     title: Data Analyst
+  ben:
+    password: ben123
+    display_name: Ben Lim
+    email: ben.lim@datahub.local
+    department: Risk Management
+    title: Risk Manager
 """
-PASSWORDS = {"admin": "admin123", "analyst": "datahub123"}
+PASSWORDS = {"admin": "admin123", "analyst": "datahub123", "ben": "ben123"}
 
 
 @pytest.fixture

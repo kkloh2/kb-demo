@@ -1,16 +1,34 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { myAccess, type Module, type MyAccess } from "../api/access";
 import type { User } from "../api/auth";
-import { HomeIcon } from "../components/Icons";
+import { ApiError } from "../api/http";
+import { BookIcon, ModuleIcon, SettingsIcon } from "../components/Icons";
 import { Sidebar, type NavItem } from "../components/Sidebar";
-import { isSystemAdmin } from "../lib/token";
 import { AdminPage } from "../pages/AdminPage";
-import { HomePage } from "../pages/HomePage";
+import { KnowledgeBasesPage } from "../pages/kb/KnowledgeBasesPage";
+import { NoAccessPage } from "../pages/NoAccessPage";
 import "../styles/shell.css";
 
 const COLLAPSED_KEY = "dh.sidebarCollapsed";
 
-/** Navigation entries. Each feature (e.g. knowledge bases) adds its page here. */
-const NAV_ITEMS: NavItem[] = [{ key: "home", label: "Home", icon: <HomeIcon /> }];
+/** Icons the server may name for a module (source_system.icon). */
+const ICONS: Record<string, ReactNode> = { settings: <SettingsIcon />, book: <BookIcon /> };
+
+export interface ModulePageProps {
+  token: string;
+  user: User;
+  access: MyAccess;
+  module: Module;
+  /** Reload the caller's access, e.g. after an administrator changed their own grants. */
+  onAccessChanged: () => void;
+  onSessionEnded: (message: string) => void;
+}
+
+/** The page for each module code. A new module adds its page here. */
+const PAGES: Record<string, (p: ModulePageProps) => ReactNode> = {
+  ADMINISTRATION: (p) => <AdminPage {...p} />,
+  KNOWLEDGE_BASES: (p) => <KnowledgeBasesPage {...p} />,
+};
 
 function readCollapsed(): boolean {
   try {
@@ -24,15 +42,33 @@ interface Props {
   token: string;
   user: User;
   onSignOut: () => void;
-  /** The session ended while in use (e.g. the user's roles changed): back to sign-in with this message. */
+  /** The session ended while in use (e.g. the user was deactivated): back to sign-in with this message. */
   onSessionEnded: (message: string) => void;
 }
 
-/** The signed-in app: navigation panel on the left, the current page on the right. */
+/** The signed-in app: the modules the person can open on the left, the current one on the right. */
 export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
-  const [active, setActive] = useState("home");
+  const [access, setAccess] = useState<MyAccess | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [active, setActive] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(readCollapsed);
-  const systemAdmin = isSystemAdmin(token);
+  const sessionEnded = useRef(onSessionEnded); // a new function each render mustn't reload access
+  sessionEnded.current = onSessionEnded;
+
+  const load = useCallback(() => {
+    myAccess(token)
+      .then((a) => {
+        setAccess(a);
+        setError(null);
+        // Keep the current module if it's still there; otherwise open the first one.
+        setActive((cur) => (cur && a.modules.some((m) => m.code === cur) ? cur : (a.modules[0]?.code ?? null)));
+      })
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 401) sessionEnded.current(err.message);
+        else setError(err instanceof Error ? err.message : "Couldn't load your access.");
+      });
+  }, [token]);
+  useEffect(load, [load]);
 
   function toggle() {
     setCollapsed((c) => {
@@ -45,25 +81,48 @@ export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
     });
   }
 
+  const items: NavItem[] = (access?.modules ?? []).map((m) => ({
+    key: m.code,
+    label: m.name,
+    icon: ICONS[m.icon] ?? <ModuleIcon />,
+  }));
+  const module = access?.modules.find((m) => m.code === active);
+
+  let page: ReactNode = null;
+  if (error) {
+    page = (
+      <div className="page">
+        <p className="page__lede">{error}</p>
+      </div>
+    );
+  } else if (access && !module) {
+    page = <NoAccessPage user={user} />;
+  } else if (access && module) {
+    const render = PAGES[module.code];
+    page = render ? (
+      render({ token, user, access, module, onAccessChanged: load, onSessionEnded })
+    ) : (
+      <div className="page">
+        <div className="page-head">
+          <h1 className="page__title">{module.name}</h1>
+        </div>
+        <p className="page__lede">This module isn't available in Data Hub's web app yet.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="shell">
       <Sidebar
         user={user}
-        items={NAV_ITEMS}
+        items={items}
         active={active}
         collapsed={collapsed}
         onToggle={toggle}
         onNavigate={setActive}
         onSignOut={onSignOut}
-        showAdmin={systemAdmin}
       />
-      <main className="shell__main">
-        {active === "admin" && systemAdmin ? (
-          <AdminPage token={token} user={user} onSessionEnded={onSessionEnded} />
-        ) : (
-          <HomePage user={user} />
-        )}
-      </main>
+      <main className="shell__main">{page}</main>
     </div>
   );
 }

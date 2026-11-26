@@ -55,35 +55,26 @@ Db = Annotated[Session, Depends(get_db)]
 
 def _register_models() -> None:
     """Import every feature's models so Base.metadata knows their tables."""
+    import app.audit.models  # noqa: F401
     import app.auth.models  # noqa: F401
+    import app.knowledge_bases.models  # noqa: F401
     import app.users.models  # noqa: F401
 
 
 def _reference_data(db: Session) -> None:
     """Data every database needs, kept in sync with the code at every start-up."""
-    from app.users.seed import seed_system_admins
-    from app.users.service import sync_roles
+    from app.users.seed import seed_admins, sync_catalog
 
-    sync_roles(db)
-    db.flush()
-    seed_system_admins(db)
-
-
-def _seed(db: Session) -> None:
-    """Demo data, added only to an empty database. Users need none: they come from the directory."""
-    from app.users.seed import seed_departments
-
-    seed_departments(db)
+    sync_catalog(db)
+    seed_admins(db)
 
 
 def init_db() -> None:
-    """Create tables if missing, sync reference data, and add demo data."""
+    """Create tables if missing and sync reference data."""
     _register_models()
     Base.metadata.create_all(get_engine())
     with new_session() as db:
         _reference_data(db)
-        if get_settings().seed_demo_data:
-            _seed(db)
         db.commit()
 
 
@@ -94,5 +85,4 @@ def reset_database() -> None:
     Base.metadata.create_all(get_engine())
     with new_session() as db:
         _reference_data(db)
-        _seed(db)
         db.commit()

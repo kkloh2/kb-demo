@@ -50,7 +50,6 @@ export function UserMenu({ user, collapsed, onSignOut }: Props) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={collapsed ? `Account: ${user.display_name}` : undefined}
-        title={collapsed ? user.display_name : undefined}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="avatar" aria-hidden>

@@ -43,6 +43,11 @@
   --fs-xl: 28px;
   --fs-2xl: 40px;
 
+  /* Icons (see ICONS below): three sizes, one drawing style */
+  --icon-sm: 16px; /* inside a control with text: command buttons, pager, sort, selects, chips */
+  --icon-md: 18px; /* icon-only buttons: row actions, close, collapse, menu items */
+  --icon-lg: 20px; /* navigation: sidebar modules, brand toggle */
+
   /* Shape & depth */
   --radius: 6px; /* the only corner radius: buttons, inputs, cards, panels, menus, tiles */
   --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04),
@@ -79,4 +84,495 @@ body {
   color: var(--text-primary);
   background: var(--bg-page);
   -webkit-font-smoothing: antialiased;
+}
+
+/* =====================================================================================
+   BUTTONS — the standard for every page. New UI must follow it; don't invent new kinds.
+
+   1. Command buttons: .btn-primary (the one main action), .btn-secondary, .btn-danger.
+      40px tall, label in 14px bold, a 16px icon BEFORE the label, 8px between them, never
+      wrapping. The icon side gets 12px padding (the glyph has blank space of its own), the
+      other side 20px. Every command that does something has its icon (Add = plus, Save =
+      check, Delete/Remove = trash, Deactivate/Reactivate = person, Sync = arrows). Only
+      Cancel/Close, which just dismiss, have no icon.
+      Moving between steps is the one exception, and always a matching pair of arrows on the
+      side they point to: Back = BackIcon BEFORE the label, Next = ForwardIcon AFTER it (with
+      .btn--icon-end). Never
+      chevrons on buttons (chevrons are for expanding, dropdowns and the pager).
+   2. Row actions in tables: .row-btn icon buttons, 28px square with an 18px icon, muted
+      until hovered, each with an aria-label (no tooltip, see TOOLTIPS). Destructive ones add
+      .row-btn--danger. They sit right-aligned in a fixed-width last column; a row with fewer
+      actions keeps the others aligned with .row-btn--spacer. No text links for actions.
+   3. Modal footers: Cancel (.btn-secondary) first, then the action, right-aligned.
+   4. A disabled button is dimmed and keeps the normal arrow cursor: never a busy/spinning
+      cursor. While something runs, the label says so ("Validating…", "Saving…").
+   ===================================================================================== */
+:is(.btn-primary, .btn-secondary, .btn-danger) {
+  gap: var(--sp-2);
+  white-space: nowrap;
+}
+
+:is(.btn-primary, .btn-secondary, .btn-danger) > svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin: 0;
+}
+
+:is(.btn-primary, .btn-secondary, .btn-danger):has(> svg:first-child) {
+  padding-left: var(--sp-3);
+}
+
+/* Next: the arrow sits after the label (.btn--icon-end), so that side gets the 12px instead. */
+:is(.btn-primary, .btn-secondary, .btn-danger).btn--icon-end {
+  padding-right: var(--sp-3);
+  padding-left: var(--sp-5);
+}
+
+.row-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-muted);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.row-btn + .row-btn {
+  margin-left: 2px;
+}
+
+.row-btn:hover:not(:disabled) {
+  background: var(--gray-100);
+  color: var(--text-primary);
+}
+
+.row-btn--danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.row-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.row-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.row-btn svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.row-btn--spacer {
+  visibility: hidden;
+}
+
+/* =====================================================================================
+   TABLES — the standard for every table with a header row. New UI must follow it.
+
+   1. Sortable by default: every column whose values can be ordered (names, codes, dates,
+      counts, statuses) gets a sort button in its header (components/Sort.tsx: useSort +
+      SortHeader). This includes short fixed lists such as a status summary. Free text that
+      isn't useful to order (descriptions, details, lists of chips) and the actions column
+      stay plain. Only two kinds of table have no sort buttons: Field/Setting | Value
+      tables (a fixed list in a fixed order, PAGES rule 5) and tables that always have one row.
+   2. A default sort, always: each table starts sorted by its most natural column — names A–Z
+      for lists of things, newest first for events and history. Never rely on server order.
+   3. Clicking a header sorts by it (dates and counts newest/largest first, text A–Z); clicking
+      again reverses. Blanks go last. Sort before paginating.
+   4. One font in the body: every cell is regular weight at the table's size, names included.
+      Only headers are bold. A second line under a value (a code, a LAN ID) is the small muted
+      .person__id; status pills and badges keep their own style.
+   5. Row actions are always shown in the same place. An action the viewer can't take on that
+      row (e.g. deactivating yourself) is shown disabled, not hidden (no tooltip, see TOOLTIPS).
+   ===================================================================================== */
+.table-th {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.table-th__label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.table-sort {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.table-sort:hover {
+  background: var(--gray-100);
+  color: var(--text-primary);
+}
+
+.table-sort:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.table-sort svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+/* =====================================================================================
+   LINKS — every <a>. New UI must follow it.
+
+   A link that opens a page or another site (e.g. a SharePoint library) is plain text in
+   brand red (the back link's colour), not underlined until hovered, with the standard focus
+   ring. Never the browser's blue, underlined or purple visited link. Links to other sites
+   open in a new tab (target="_blank" rel="noreferrer"). Actions are buttons, not links.
+   ===================================================================================== */
+a {
+  border-radius: 2px;
+  color: var(--brand-red-600);
+  text-decoration: none;
+}
+
+a:visited {
+  color: var(--brand-red-600);
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+a:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* =====================================================================================
+   TOOLTIPS — none, for now. New UI must follow it.
+
+   No tooltips anywhere: no `title` attributes on elements (the browser's box doesn't match
+   the design) and no tooltip component. Icon-only buttons keep an aria-label for screen
+   readers. A disabled control explains itself another way when it matters (a banner, or the
+   button's label). Added 2026-11-26; revisit when the design has a tooltip.
+   ===================================================================================== */
+
+/* =====================================================================================
+   TEXT — no explanatory sub text. New UI must follow it.
+
+   Pages, panels, tabs, dialogs and form fields carry a title or label only: no descriptions
+   under headings, no "how this works" paragraphs, no helper lines under fields. Text is kept
+   only when it is the content itself (data, empty states like "No events."), a warning that
+   changes what happens (e.g. "Every active user will hold this role."), or an error.
+   Confirmation dialogs still say what the action will do.
+   ===================================================================================== */
+
+/* =====================================================================================
+   ICONS — the standard for every icon. New UI must follow it.
+
+   1. One set, one style: every icon is an SVG in components/Icons.tsx drawn on the shared
+      `base` (24×24 viewBox, stroke currentColor, 1.8 stroke width, round caps and joins, no
+      fill). No inline SVGs in pages, no icon fonts, no emoji or text glyphs (×, ▾, ✓) as icons.
+      Draw a glyph to fill its box like its neighbours, so icons side by side look equally big.
+   2. Three sizes only, from the tokens: --icon-sm 16px inside a control with text (command
+      buttons, pager, sort, selects, chips); --icon-md 18px in icon-only buttons (row actions,
+      close, collapse, menu items); --icon-lg 20px in navigation. Never a raw pixel size.
+   3. Colour comes from the control (currentColor): muted at rest, primary on hover, danger red
+      on a destructive action's hover, brand red only where the control itself is red.
+   4. Icon-only buttons: .row-btn (28px) in tables, .icon-btn (32px) elsewhere; always with
+      aria-label (no tooltip, see TOOLTIPS). Decorative icons next to text get aria-hidden (base does).
+   ===================================================================================== */
+
+/* =====================================================================================
+   FILTERS — the standard for filtering a list or table. New UI must follow it.
+
+   1. One .toolbar directly above the table, left-aligned, 12px between controls, all 40px
+      tall. Order: the search box first, then the filter dropdowns.
+   2. Search: .search — a box with the search icon inside on the left, a placeholder saying
+      what it searches ("Search by LAN ID"), the same text as aria-label. No visible label.
+   3. Filter dropdowns: .filter — a label holding a <Select> (see DROPDOWNS), no visible label
+      (a .visually-hidden one for screen readers). The first option is "All <things>" and means
+      no filter.
+   4. Results update as you type or choose (typing waits ~300ms). No Filter/Apply button, no
+      Clear button: emptying the search and picking "All …" clears.
+   5. When filters hide everything, say "Nothing matches."; when there's nothing at all, say
+      what's missing ("No events."). Sorting and paging apply to the filtered rows.
+   ===================================================================================== */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 320px;
+  max-width: 100%;
+  height: 40px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+}
+
+.search:focus-within {
+  border-color: var(--brand-red);
+  box-shadow: var(--focus-ring);
+}
+
+.search svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text-primary);
+}
+
+.form-field .search input {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.search input::placeholder {
+  color: var(--text-muted);
+}
+
+/* =====================================================================================
+   PAGES — the layout of every page. New UI must follow it.
+
+   1. A page is .page (40px top, 64px sides). It starts with one .page-head: the page's single
+      h1 .page__title (28px), then status pills and page-wide commands in .page-head__actions
+      on the right. No second h1.
+   2. One item's page (a knowledge base, a repository) follows document-views: a red .back-link
+      ("‹ All knowledge bases") above, then .detail-head — the 40px red-tinted icon, the name
+      and its commands (nothing else in the title row); the description under it (16px
+      secondary); one small grey meta line that starts with the status pill ("[Ready] Last
+      synced 2 hours ago · Manual"), as document-views puts its chips ("Owner"). No grid of small labels. Then .tabs, then
+      .panel boxes. A module's home page shows a row of four summary cards (.stats > .stat)
+      between the head and the first panel.
+   3. A panel starts with .panel__head: an h2 .panel__title (20px) on the left and the panel's
+      main command (.btn-primary) on the right. Then the filter .toolbar, then the table or
+      form. Form actions go in .panel__footer at the bottom, right-aligned. Panels stacked in
+      one tab are separated by a 24px gap, never touching.
+   4. Module list pages read the same: page title = the module ("Knowledge bases",
+      "Administration"); panel title = what you do there ("Manage knowledge bases").
+   5. Pages show settings and metadata read-only, as the standard table Setting | Value (a
+      fixed list in a fixed order, so no sort buttons), as the repository metadata on
+      document-views. Each editable row has an Edit .row-btn that opens a pop-up for that one
+      setting (Cancel / Save); rows that can't change keep a spacer. Never an always-open form
+      on the page, never small grey label/value grids.
+   6. Looking at one thing from a list (viewing a file) opens <SideSheet> (components/SideSheet):
+      a panel sliding in from the right, full height, with the name, icon actions (Download) and
+      ×. Not a pop-up: no backdrop, the list stays usable, its row is highlighted
+      (.row--selected), and viewing another row swaps the content. Esc closes it. Pop-ups
+      (<Modal>) are for editing and confirming.
+   ===================================================================================== */
+
+/* =====================================================================================
+   ALERTS — errors, warnings and messages. New UI must follow it.
+
+   1. Never the browser's own validation bubbles. Every form is <Form> (components/Form.tsx):
+      it turns them off and checks the fields' usual attributes (required, type, min, max).
+   2. A field that needs fixing: a 12px red message with the alert icon directly under it
+      (<FieldError name=…/>), and its border turns red. Say what to do ("Name is required.",
+      "Enter a full link, starting with https://."). Shown on submit, cleared as the field is
+      edited; the first one gets focus.
+   3. Anything about the whole action or page: one banner, <Alert> (.alert), at the top of the
+      dialog or panel, icon first, in one of four tones — each with its own colour and icon:
+        error   red    (!)  the action failed or the page couldn't load (the server's message)
+        warn    amber  (!)  it will work, but something needs attention
+        info    blue   (i)  something is happening or worth knowing ("Syncing Group Risk Policies.")
+        success green  (✓)  it finished and worked ("Saved.", "Deleted …") (<Notice>)
+      Pick the tone by what the message means: something that has only started is info, not
+      success. Page messages carry their tone (Message: info() / success() / warn()).
+   4. No other colours, boxes or icons for messages; no alert() or toast pop-ups.
+   5. Every banner has a × on the right to clear it (built into <Alert>, so <Notice> and
+      <ErrorMessage> too). A new or different message shows again. Field messages under a
+      field clear themselves when the field is edited.
+   ===================================================================================== */
+
+/* =====================================================================================
+   DROPDOWNS — every dropdown, everywhere. New UI must follow it.
+
+   1. Always <Select> (components/Select.tsx). It looks like a text field with ChevronIcon (down)
+      12px from the right, and opens Data Hub's own list — never the operating system's menu,
+      never a bare <select>, never a one-off menu for picking one value.
+   2. The field: 40px tall, 1px strong border, the shared radius, 14px text, 12px padding on the
+      left and room for the chevron; red border and focus ring when focused or open. In a form
+      it fills the field's width; in a toolbar it is at least 180px; <Select compact> (32px) is
+      only for the pager.
+   3. The list: a white panel just under the field (above it when there's no room), at least
+      as wide, with the shared border, radius and card shadow; 36px rows in 14px text, about
+      eight visible and then it scrolls. The chosen row is ticked (CheckIcon); the row under the
+      pointer or keyboard has the grey hover background. Keyboard: Enter/Space/↓ open, ↑ ↓ Home
+      End move, Enter picks, Esc/Tab close, typing jumps to a match.
+   4. No browser-drawn pickers or icons anywhere either: a time is picked with a <Select> of
+      quarter hours (00:00 … 23:45, 24-hour clock), never the browser's time or date picker;
+      number fields show no up/down spinners.
+   ===================================================================================== */
+.select {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
+.form-field .select {
+  display: flex;
+}
+
+.select__field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 40px;
+  padding: 0 calc(var(--sp-3) + var(--icon-sm) + var(--sp-2)) 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  text-align: left;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.select__field:focus-visible,
+.select__field[aria-expanded="true"] {
+  outline: none;
+  border-color: var(--brand-red);
+  box-shadow: var(--focus-ring);
+}
+
+.select__field:disabled {
+  background: var(--gray-050);
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.select__value {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.select__field > svg {
+  position: absolute;
+  right: var(--sp-3);
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-secondary);
+}
+
+.select__list {
+  position: fixed;
+  z-index: 1000;
+  margin: 0;
+  padding: var(--sp-1);
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.select__option {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 36px;
+  padding: 0 var(--sp-3) 0 var(--sp-2);
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.select__option--active {
+  background: var(--gray-100);
+}
+
+.select__option[aria-selected="true"] {
+  font-weight: 600;
+}
+
+.select__tick {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--brand-red);
+}
+
+.select__tick svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.filter {
+  display: inline-flex;
+}
+
+.filter .select__field {
+  min-width: 180px;
+}
+
+.select--compact .select__field {
+  height: 32px;
+  padding-right: calc(var(--sp-2) + var(--icon-sm) + var(--sp-2));
+}
+
+.select--compact .select__field > svg {
+  right: var(--sp-2);
+}
+
+/* Number fields: no browser spinners. */
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
 }

@@ -5,13 +5,16 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.audit import router as audit_router
 from app.auth import router as auth_router
 from app.auth.hooks import on_sign_in
 from app.core.config import DEV_JWT_SECRET, get_settings
 from app.core.errors import DomainError
 from app.db.session import init_db
+from app.knowledge_bases import router as kb_router
+from app.knowledge_bases import scheduler as kb_scheduler
 from app.users import routers as users_routers
-from app.users.hooks import add_roles_claim, record_sign_in
+from app.users.hooks import record_sign_in
 
 log = logging.getLogger("datahub")
 settings = get_settings()
@@ -22,7 +25,10 @@ async def lifespan(_: FastAPI):
     if settings.jwt_secret == DEV_JWT_SECRET:
         log.warning("Using the development JWT secret. Set DATAHUB_JWT_SECRET outside local development.")
     init_db()
+    if settings.knowledge_base_scheduler:
+        kb_scheduler.start()
     yield
+    kb_scheduler.stop()
 
 
 app = FastAPI(title=settings.app_name, version="0.3.0", lifespan=lifespan)
@@ -42,11 +48,12 @@ async def _domain_error(_: Request, exc: DomainError) -> JSONResponse:
 
 
 # Wiring between features happens here, so features don't import each other in both directions.
-on_sign_in(record_sign_in)  # users: create or refresh the user record at every sign-in
-on_sign_in(add_roles_claim)  # users: put the person's roles in the access token
+on_sign_in(record_sign_in)  # users: refuse inactive users; create or refresh the user record
 
 app.include_router(auth_router.router, prefix="/api")
 app.include_router(users_routers.router, prefix="/api")
+app.include_router(audit_router.router, prefix="/api")
+app.include_router(kb_router.router, prefix="/api")
 
 
 @app.get("/api/health", tags=["meta"])

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronIcon, PageEdgeIcon } from "./Icons";
+import { Select } from "./Select";
 
 const PAGE_SIZES = [10, 25, 50];
 
@@ -27,16 +28,13 @@ export function Pager({ page, pageCount, pageSize, setPage, setPageSize }: Props
     <div className="pager">
       <label className="pager__size">
         Items per page
-        <span className="pager__select">
-          <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
-            {PAGE_SIZES.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-          <ChevronIcon dir="down" />
-        </span>
+        <Select compact value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
+          {PAGE_SIZES.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </Select>
       </label>
       <nav className="pager__nav" aria-label="Pagination">
         <button type="button" aria-label="First page" disabled={page === 1} onClick={() => setPage(1)}>

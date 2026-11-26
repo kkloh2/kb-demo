@@ -119,21 +119,5 @@
 }
 
 .btn:disabled {
-  cursor: progress;
-}
-
-.alert {
-  margin-bottom: var(--sp-4);
-  padding: var(--sp-3);
-  border: 1px solid #fecdca;
-  border-radius: var(--radius);
-  background: var(--danger-bg);
-  color: var(--danger);
-  font-size: var(--fs-sm);
-}
-
-.alert--info {
-  border-color: var(--border-strong);
-  background: var(--gray-100);
-  color: var(--text-secondary);
+  cursor: default;
 }

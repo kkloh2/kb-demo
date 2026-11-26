@@ -1,0 +1,216 @@
+import { useCallback, useState, type FormEvent } from "react";
+import { ApiError } from "../../api/http";
+import {
+  browseLibrary,
+  createKb,
+  DESCRIPTION_MAX,
+  previewLibrary,
+  resolveLibrary,
+  type KbDetail,
+  type Library,
+  type Preview,
+  type ScopeEntry,
+} from "../../api/knowledgeBases";
+import { Alert } from "../../components/common";
+import { FieldError, Form } from "../../components/Form";
+import { TextArea } from "../../components/TextArea";
+import { AlertIcon, BackIcon, CheckIcon, ForwardIcon, PlusIcon } from "../../components/Icons";
+import { ScopePicker } from "./ScopePicker";
+import { DEFAULT_SYNC, SyncFields, type SyncValue } from "./SyncFields";
+
+const STEPS = ["Source", "Content", "Settings"] as const;
+
+/** Create a knowledge base in a pop-up, in three steps (as in Amazon Quick): the library, what to sync, then how. */
+export function KbCreate({
+  token,
+  mock,
+  timezone,
+  onCancel,
+  onCreated,
+  onSessionEnded,
+}: {
+  token: string;
+  /** A local folder stands in for SharePoint (development). */
+  mock: boolean;
+  /** The clock daily syncs run on, e.g. "Asia/Singapore". */
+  timezone: string;
+  onCancel: () => void;
+  onCreated: (kb: KbDetail) => void;
+  onSessionEnded: (message: string) => void;
+}) {
+  const [step, setStep] = useState(0);
+  const [url, setUrl] = useState("");
+  const [library, setLibrary] = useState<Library | null>(null);
+  // The link as validated, and what SharePoint said is behind it. Cleared on any edit of the link, so
+  // nothing validated earlier is remembered: Next needs the link validated as it is now.
+  const [checked, setChecked] = useState<{ url: string; preview: Preview } | null>(null);
+  const valid = checked !== null && checked.url === url;
+  // Why the link didn't validate: shown under the link, like any field problem.
+  const [linkError, setLinkError] = useState<{ url: string; message: string } | null>(null);
+  const [scope, setScope] = useState<ScopeEntry[]>([]);
+  const [form, setForm] = useState({ name: "", description: "", max_file_mb: 100 });
+  const [sync, setSync] = useState<SyncValue>(DEFAULT_SYNC);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const fail = (err: unknown) => {
+    if (err instanceof ApiError && err.status === 401) onSessionEnded(err.message);
+    else setError(err instanceof Error ? err.message : "Something went wrong.");
+  };
+
+  const load = useCallback(
+    (itemId: string) => browseLibrary(token, library!.drive_id, itemId),
+    [token, library],
+  );
+
+  /** Resolve the link to its drive, then ask SharePoint for that drive's preview. */
+  async function validate() {
+    setLinkError(null);
+    setBusy(true);
+    try {
+      const lib = await resolveLibrary(token, url);
+      const preview = await previewLibrary(token, lib.drive_id);
+      if (lib.drive_id !== library?.drive_id) setScope([]);
+      setLibrary({ ...lib, library_name: preview.library_name || lib.library_name, site_name: preview.site_name || lib.site_name });
+      setChecked({ url, preview });
+    } catch (err) {
+      setChecked(null);
+      if (err instanceof ApiError && err.status === 401) onSessionEnded(err.message);
+      else setLinkError({ url, message: err instanceof Error ? err.message : "Couldn't validate the link." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function next(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (step === 0) {
+      const submitter = (e.nativeEvent as SubmitEvent).submitter;
+      if (submitter?.getAttribute("name") === "validate" || !valid) await validate();
+      else setStep(1);
+    } else if (step === 1) {
+      setStep(2);
+    } else {
+      setBusy(true);
+      try {
+        onCreated(
+          await createKb(token, {
+            name: form.name,
+            description: form.description,
+            library_url: url,
+            sync_schedule: sync.schedule,
+            sync_time: sync.time,
+            sync_days: sync.days,
+            max_file_mb: form.max_file_mb,
+            scope,
+          }),
+        );
+      } catch (err) {
+        fail(err);
+        setBusy(false);
+      }
+    }
+  }
+
+  const included = scope.some((s) => s.mode === "INCLUDE");
+
+  return (
+    <Form onSubmit={next}>
+      <div className="modal__body">
+        <ol className="steps" aria-label="Steps">
+          {STEPS.map((s, i) => (
+            <li key={s} className="steps__item" aria-current={i === step ? "step" : undefined} data-done={i < step || undefined}>
+              <span className="steps__num">{i + 1}</span>
+              {s}
+            </li>
+          ))}
+        </ol>
+
+        {mock && step < 2 && (
+          <Alert tone="info">SharePoint isn't connected yet: the mock SharePoint folder stands in for the library.</Alert>
+        )}
+        <Alert>{error}</Alert>
+
+        {step === 0 && (
+          <div className="form-grid form-grid--single">
+            <label className="form-field">
+              <span>SharePoint document library link</span>
+              <span className="inline-field">
+                <input name="library_url" type="url" value={url} required autoFocus
+                  onChange={(e) => {
+                    // Any edit, even back to a link validated before, needs validating again.
+                    setUrl(e.target.value);
+                    setChecked(null);
+                    setLinkError(null);
+                  }} />
+                <button type="submit" name="validate" className="btn-secondary" disabled={busy || valid}>
+                  <CheckIcon />
+                  {valid ? "Validated" : busy ? "Validating…" : "Validate"}
+                </button>
+              </span>
+              <FieldError name="library_url" />
+              {linkError && linkError.url === url && (
+                <span className="field-error" role="alert">
+                  <AlertIcon />
+                  {linkError.message}
+                </span>
+              )}
+            </label>
+          </div>
+        )}
+
+        {step === 1 && library && (
+          <ScopePicker rootId={library.root_item_id} load={load} value={scope} onChange={setScope}
+            rootName={library.library_name || "Library"} />
+        )}
+
+        {step === 2 && (
+          <div className="form-grid">
+            <label className="form-field">
+              <span>Name</span>
+              <input name="name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required autoFocus />
+              <FieldError name="name" />
+            </label>
+            <label className="form-field">
+              <span>File size limit (MB)</span>
+              <input name="max_file_mb" type="number" min={1} max={10240} value={form.max_file_mb} required
+                onChange={(e) => setForm((f) => ({ ...f, max_file_mb: Number(e.target.value) }))} />
+              <FieldError name="max_file_mb" />
+            </label>
+            <label className="form-field form-field--wide">
+              <span>Description</span>
+              <TextArea name="description" maxLength={DESCRIPTION_MAX} value={form.description}
+                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
+            </label>
+            <SyncFields value={sync} onChange={setSync} timezone={timezone} />
+          </div>
+        )}
+
+      </div>
+      <div className="modal__footer">
+        <button type="button" className="btn-secondary" onClick={onCancel}>
+          Cancel
+        </button>
+        {step > 0 && (
+          <button type="button" className="btn-secondary" onClick={() => { setError(null); setStep(step - 1); }}>
+            <BackIcon />
+            Back
+          </button>
+        )}
+        {step < 2 ? (
+          <button type="submit" className="btn-primary btn--icon-end"
+            disabled={busy || (step === 0 && !valid) || (step === 1 && !included)}>
+            Next
+            <ForwardIcon />
+          </button>
+        ) : (
+          <button type="submit" className="btn-primary" disabled={busy}>
+            <PlusIcon />
+            {busy ? "Creating…" : "Create"}
+          </button>
+        )}
+      </div>
+    </Form>
+  );
+}

@@ -18,11 +18,13 @@ export const SignOutIcon = () => (
   </svg>
 );
 
-export const HomeIcon = () => (
+/** Fallback icon for a module that names an icon the UI doesn't have. */
+export const ModuleIcon = () => (
   <svg {...base}>
-    <path d="M4 11l8-7 8 7" />
-    <path d="M6 9.5V20h12V9.5" />
-    <path d="M10 20v-5h4v5" />
+    <rect x="4" y="4" width="7" height="7" rx="1.5" />
+    <rect x="13" y="4" width="7" height="7" rx="1.5" />
+    <rect x="4" y="13" width="7" height="7" rx="1.5" />
+    <rect x="13" y="13" width="7" height="7" rx="1.5" />
   </svg>
 );
 
@@ -66,3 +68,146 @@ export const PanelIcon = ({ expand = false }: { expand?: boolean }) => (
   </svg>
 );
 
+
+export const SearchIcon = () => (
+  <svg {...base}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="M20 20l-3.5-3.5" />
+  </svg>
+);
+
+export const EditIcon = () => (
+  <svg {...base}>
+    <path d="M4 20h4L19 9l-4-4L4 16z" />
+    <path d="M13.5 6.5l4 4" />
+  </svg>
+);
+
+export const TrashIcon = () => (
+  <svg {...base}>
+    <path d="M4 7h16M10 11v6M14 11v6" />
+    <path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+  </svg>
+);
+
+export const CheckIcon = () => (
+  <svg {...base}>
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </svg>
+);
+
+/** View details (e.g. where a user's access comes from). */
+export const EyeIcon = () => (
+  <svg {...base}>
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+/** People (manage a group's members). */
+export const UsersIcon = () => (
+  <svg {...base}>
+    <circle cx="9" cy="8" r="3.5" />
+    <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+    <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14a6.5 6.5 0 0 1 3.5 6" />
+  </svg>
+);
+
+/** Deactivate a user: a person with a bar through. */
+export const UserOffIcon = () => (
+  <svg {...base}>
+    <circle cx="10" cy="8" r="3.5" />
+    <path d="M3.5 20a6.5 6.5 0 0 1 11-4.7" />
+    <path d="M16 16l5 5M21 16l-5 5" />
+  </svg>
+);
+
+/** Reactivate a user: a person with a tick. */
+export const UserCheckIcon = () => (
+  <svg {...base}>
+    <circle cx="10" cy="8" r="3.5" />
+    <path d="M3.5 20a6.5 6.5 0 0 1 11-4.7" />
+    <path d="M15.5 18.5l2 2 4-4.5" />
+  </svg>
+);
+
+/** Sort button in a table header: both arrows; the inactive direction is dimmed. */
+export const SortIcon = ({ dir }: { dir: "asc" | "desc" | "none" }) => (
+  <svg {...base}>
+    <g opacity={dir === "asc" ? 0.35 : 1}>
+      <path d="M8 4v15" />
+      <path d="M5 16l3 3 3-3" />
+    </g>
+    <g opacity={dir === "desc" ? 0.35 : 1}>
+      <path d="M16 20V5" />
+      <path d="M13 8l3-3 3 3" />
+    </g>
+  </svg>
+);
+
+/** Knowledge bases (navigation): an open book. */
+export const BookIcon = () => (
+  <svg {...base}>
+    <path d="M12 6.5C10.5 5 8 4.5 4 4.5v14c4 0 6.5.5 8 2 1.5-1.5 4-2 8-2v-14c-4 0-6.5.5-8 2z" />
+    <path d="M12 6.5v14" />
+  </svg>
+);
+
+/** Sync now: two arrows in a circle. */
+export const SyncIcon = () => (
+  <svg {...base}>
+    <path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3" />
+    <path d="M18 3v4h-4M6 21v-4h4" />
+  </svg>
+);
+
+export const FolderIcon = () => (
+  <svg {...base}>
+    <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />
+  </svg>
+);
+
+export const FileIcon = () => (
+  <svg {...base}>
+    <path d="M6.5 3.5h7l4.5 4.5v12a1 1 0 0 1-1 1h-10.5a1 1 0 0 1-1-1v-15.5a1 1 0 0 1 1-1z" />
+    <path d="M13.5 3.5V8H18" />
+  </svg>
+);
+
+/** Back to the list: an arrow pointing left. */
+export const BackIcon = () => (
+  <svg {...base}>
+    <path d="M19 12H5M11 6l-6 6 6 6" />
+  </svg>
+);
+
+/** Errors and warnings: an exclamation mark in a circle. */
+export const AlertIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7.5v5.5M12 16.5v.01" />
+  </svg>
+);
+
+/** Information: an "i" in a circle. */
+export const InfoIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5.5M12 7.5v.01" />
+  </svg>
+);
+
+/** Forward to the next step: an arrow pointing right (the mirror of BackIcon). */
+export const ForwardIcon = () => (
+  <svg {...base}>
+    <path d="M5 12h14M13 6l6 6-6 6" />
+  </svg>
+);
+
+/** Download a file: an arrow down onto a tray. */
+export const DownloadIcon = () => (
+  <svg {...base}>
+    <path d="M12 4v11M7 10l5 5 5-5" />
+    <path d="M4.5 16.5v2a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-2" />
+  </svg>
+);

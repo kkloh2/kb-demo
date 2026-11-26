@@ -12,14 +12,14 @@ DEV_JWT_SECRET = "dev-only-secret-change-me-32-bytes-min"
 class Settings(BaseSettings):
     """All settings can be overridden with DATAHUB_* environment variables or backend/.env."""
 
-    model_config = SettingsConfigDict(env_prefix="DATAHUB_", env_file=".env", extra="ignore")
+    # backend/.env, wherever the server is started from
+    model_config = SettingsConfigDict(env_prefix="DATAHUB_", env_file=BACKEND_DIR / ".env", extra="ignore")
 
     app_name: str = "Data Hub API"
     environment: Literal["development", "test", "production"] = "development"
 
     # Database (SQLite for the demo; any SQLAlchemy URL works)
     database_url: str = f"sqlite:///{BACKEND_DIR / 'data' / 'datahub.db'}"
-    seed_demo_data: bool = True
 
     # Tokens
     jwt_secret: str = DEV_JWT_SECRET
@@ -50,10 +50,27 @@ class Settings(BaseSettings):
     ldap_attribute_department: str = "department"
     ldap_attribute_title: str = "title"
 
-    # LAN IDs made system admins at start-up when nobody holds SYSTEM_ADMIN (how the first one gets in).
-    bootstrap_system_admins: list[str] = ["admin"]
+    # LAN IDs made administrators (ADMIN at the Administration root) at start-up when nobody active
+    # is one: how the first administrator gets in.
+    bootstrap_admins: list[str] = ["admin"]
 
     cors_origins: list[str] = ["http://localhost:5173"]
+
+    # Knowledge bases: SharePoint document libraries synced into local storage through Microsoft Graph.
+    knowledge_base_dir: Path = BACKEND_DIR / "data" / "knowledge-bases"
+    graph_base_url: str = "https://graph.microsoft.com/v1.0"
+    # The bearer token for Graph (a service account's). Data Hub asks for it before every sync and
+    # again after a 401, and never stores it. Either a file that something else keeps fresh (read on
+    # every request) or the token itself; see app/knowledge_bases/token.py to plug in another source.
+    sharepoint_token_file: Path | None = None
+    sharepoint_token: str = ""
+    # Development without SharePoint: a local folder stands in for every document library. Any
+    # valid link then resolves to it, and syncs copy from it; no Graph call and no token is needed.
+    sharepoint_mock_dir: Path | None = None
+    graph_timeout_seconds: int = 60
+    knowledge_base_scheduler: bool = True  # run the DAILY syncs in the background
+    knowledge_base_timezone: str = "Asia/Singapore"  # the clock a daily sync's time and days are read on
+    knowledge_base_sync_inline: bool = False  # tests: run syncs inside the request instead of a thread
 
     @model_validator(mode="after")
     def _require_real_secret_outside_dev(self) -> "Settings":

@@ -1,0 +1,158 @@
+/** Knowledge bases: SharePoint document libraries synced into Data Hub (see backend app/knowledge_bases). */
+
+import { api, apiBlob } from "./http";
+
+/** The most characters a knowledge base's description may have (the server checks it too). */
+export const DESCRIPTION_MAX = 500;
+
+export type Schedule = "MANUAL" | "DAILY";
+export type KbStatus = "SYNCING" | "READY" | "PARTIAL" | "FAILED";
+export type ItemStatus = "ADDED" | "MODIFIED" | "UNMODIFIED" | "DELETED" | "FAILED" | "SKIPPED" | "BLOCKED";
+export type Kind = "FOLDER" | "FILE";
+
+export interface Library {
+  drive_id: string;
+  root_item_id: string;
+  library_name: string;
+  site_name: string;
+  web_url: string;
+}
+
+/** A library's top level, shown when its link is validated. */
+export interface Preview extends Library {
+  folders: number;
+  files: number;
+}
+
+export interface Entry {
+  item_id: string;
+  name: string;
+  kind: Kind;
+  size: number | null;
+  modified_at: string | null;
+  child_count: number | null;
+}
+
+export interface ScopeEntry {
+  item_id: string;
+  kind: Kind;
+  mode: "INCLUDE" | "EXCLUDE";
+  path: string; // in the library, e.g. "/Policies/Credit"
+}
+
+export interface Kb {
+  id: number;
+  name: string;
+  description: string;
+  library_url: string;
+  library_name: string;
+  site_name: string;
+  sync_schedule: Schedule;
+  sync_time: string; // "HH:MM", for DAILY
+  sync_days: number[]; // 0 = Monday … 6 = Sunday
+  timezone: string; // the clock sync_time and sync_days are read on
+  max_file_mb: number;
+  sync_status: KbStatus;
+  running: boolean;
+  last_sync_at: string | null;
+  last_changed_at: string | null; // when a sync last added, changed or removed a file
+  next_sync_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_by: string | null;
+  updated_at: string; // when the settings last changed (not syncs)
+  files: Partial<Record<ItemStatus, number>>;
+  permissions: string[];
+}
+
+export interface KbDetail extends Kb {
+  drive_id: string;
+  root_item_id: string;
+  scope: ScopeEntry[];
+}
+
+export interface Item {
+  item_id: string;
+  kind: Kind;
+  name: string;
+  path: string;
+  size: number | null;
+  modified_at: string | null;
+  status: ItemStatus;
+  error: string | null;
+  synced_at: string | null;
+  has_local_copy: boolean; // a copy is in Data Hub: it can be viewed
+}
+
+export interface Run {
+  id: number;
+  trigger: "CREATE" | "MANUAL" | "SCHEDULE" | "SETTINGS";
+  started_by: string | null;
+  started_at: string;
+  finished_at: string | null;
+  status: "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED";
+  error: string | null;
+  added: number;
+  modified: number;
+  unmodified: number;
+  deleted: number;
+  failed: number;
+  skipped: number;
+  blocked: number;
+}
+
+export interface RunDetail extends Run {
+  items: { item_id: string; path: string; size: number | null; status: ItemStatus; error: string | null }[]; // files only
+}
+
+export interface KbIn {
+  name: string;
+  description: string;
+  library_url: string;
+  sync_schedule: Schedule;
+  sync_time: string;
+  sync_days: number[];
+  max_file_mb: number;
+  scope: ScopeEntry[];
+}
+
+const json = (body: unknown) => JSON.stringify(body);
+const q = (params: Record<string, string>) => new URLSearchParams(params).toString();
+
+export const listKbs = (t: string) => api<{ can_create: boolean; mock: boolean; timezone: string; items: Kb[] }>(t, "/knowledge-bases");
+export const resolveLibrary = (t: string, url: string) =>
+  api<Library>(t, "/knowledge-bases/resolve", { method: "POST", body: json({ url }) });
+export const previewLibrary = (t: string, driveId: string) =>
+  api<Preview>(t, `/knowledge-bases/preview?${q({ drive_id: driveId })}`);
+export const browseLibrary = (t: string, driveId: string, itemId: string) =>
+  api<Entry[]>(t, `/knowledge-bases/browse?${q({ drive_id: driveId, item_id: itemId })}`);
+export const createKb = (t: string, body: KbIn) =>
+  api<KbDetail>(t, "/knowledge-bases", { method: "POST", body: json(body) });
+
+export const getKb = (t: string, id: number) => api<KbDetail>(t, `/knowledge-bases/${id}`);
+export const browseKb = (t: string, id: number, itemId: string) =>
+  api<Entry[]>(t, `/knowledge-bases/${id}/browse?${q({ item_id: itemId })}`);
+export const updateKb = (t: string, id: number, body: Partial<Omit<KbIn, "library_url">>) =>
+  api<KbDetail>(t, `/knowledge-bases/${id}`, { method: "PATCH", body: json(body) });
+export const deleteKb = (t: string, id: number) => api<void>(t, `/knowledge-bases/${id}`, { method: "DELETE" });
+export const syncKb = (t: string, id: number) => api<KbDetail>(t, `/knowledge-bases/${id}/sync`, { method: "POST" });
+export const listItems = (t: string, id: number) => api<Item[]>(t, `/knowledge-bases/${id}/items`);
+export const itemFile = (t: string, id: number, itemId: string) =>
+  apiBlob(t, `/knowledge-bases/${id}/items/${encodeURIComponent(itemId)}/file`);
+export const listRuns = (t: string, id: number) => api<Run[]>(t, `/knowledge-bases/${id}/runs`);
+export const getRun = (t: string, id: number, runId: number) => api<RunDetail>(t, `/knowledge-bases/${id}/runs/${runId}`);
+
+/** "1.2 MB" */
+export function bytes(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "—";
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
+}
+

@@ -3,6 +3,9 @@
 .shell {
   display: grid;
   grid-template-columns: auto 1fr;
+  /* One row exactly the window's height: a tall page scrolls inside .shell__main, never the
+     whole document (which would carry the sidebar away with it). */
+  grid-template-rows: minmax(0, 1fr);
   height: 100vh;
   background: var(--bg-page);
 }
@@ -101,8 +104,8 @@
 
 .nav-item svg {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: var(--icon-lg);
+  height: var(--icon-lg);
 }
 
 .icon-btn {
@@ -129,8 +132,8 @@
 }
 
 .icon-btn svg {
-  width: 18px;
-  height: 18px;
+  width: var(--icon-md);
+  height: var(--icon-md);
 }
 
 /* ---------- User footer ---------- */
@@ -138,10 +141,6 @@
   min-width: 0;
   padding: var(--sp-3);
   border-top: 1px solid var(--border);
-}
-
-.sidebar__admin {
-  margin-bottom: var(--sp-1);
 }
 
 .user-menu {
@@ -283,8 +282,8 @@
 }
 
 .popover__item svg {
-  width: 18px;
-  height: 18px;
+  width: var(--icon-md);
+  height: var(--icon-md);
   color: var(--text-secondary);
 }
 
@@ -317,8 +316,8 @@
 }
 
 .brand-toggle svg {
-  width: 20px;
-  height: 20px;
+  width: var(--icon-lg);
+  height: var(--icon-lg);
   opacity: 0;
 }
 
@@ -342,7 +341,7 @@
   opacity: 1;
 }
 
-/* Keep the label for screen readers; the title attribute gives a tooltip. */
+/* Keep the label for screen readers (no tooltips, see TOOLTIPS in tokens.css). */
 .sidebar--collapsed .nav-item__label,
 .sidebar--collapsed .user__info {
   position: absolute;
@@ -362,6 +361,8 @@
 
 /* ---------- Main ---------- */
 .shell__main {
+  position: relative; /* absolutely placed bits (e.g. .visually-hidden labels) stay inside the scroller */
   min-width: 0;
+  min-height: 0;
   overflow: auto;
 }

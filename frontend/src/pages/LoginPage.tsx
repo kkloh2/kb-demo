@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { login, type LoginResponse } from "../api/auth";
+import { Alert } from "../components/common";
 import { OcbcLogo } from "../components/OcbcLogo";
 import "../styles/login.css";
 
@@ -44,11 +45,7 @@ export function LoginPage({ notice, onSuccess }: Props) {
         </header>
 
         <form onSubmit={handleSubmit} noValidate>
-          {message && (
-            <div className={error ? "alert" : "alert alert--info"} role={error ? "alert" : "status"}>
-              {message}
-            </div>
-          )}
+          <Alert tone={error ? "error" : "info"}>{message}</Alert>
 
           <div className="field">
             <label className="field__label" htmlFor="username">

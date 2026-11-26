@@ -1,140 +1,228 @@
-"""Users, departments (org units) and roles.
+"""Users, user groups, systems with their hierarchy, roles and permissions, and grants.
 
-A users row is created the first time someone signs in and refreshed from the directory every
-time after (see app.users.hooks.record_sign_in). No passwords are stored.
+    users             one row per person; created at first sign-in, refreshed from the directory
+                      every sign-in. Never deleted: deactivating sets status INACTIVE.
+    user_group        MANAGED groups (members kept here) and the built-in EVERYONE group (every
+                      active user; it has no member rows)
+    group_member      who is in a MANAGED group, and who owns it
+    source_system     the systems (modules) of the navigation panel, synced from catalog.py
+    hierarchy_level   the node types each system allows, and their parent type
+    hierarchy_node    the nodes; each system has exactly one ROOT
+    permission        actions, per system
+    role              named sets of permissions, per system and level
+    role_permission   which permissions each role carries
+    node_grant        "this user (or group) holds this role on this node". The only way to get access.
 
-Roles come in two scopes, enforced by the tables themselves:
-    system     not tied to a department      user_system_roles     (SYSTEM_ADMIN, PUBLIC)
-    org_unit   held in one department        user_org_unit_roles   (DEPARTMENT_ADMIN, MAKER, CHECKER, VIEWER)
+The audit trail (audit_event) is its own package, app.audit.
 
-Each assignment table carries a constant `scope` column and a composite foreign key to
-roles(code, scope), so a system role can't be stored as an org unit role or the other way round.
+Access is never inherited from a parent node: a node's grants are all that count there.
 """
 
 from datetime import datetime
-from enum import StrEnum
 
-from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint, Index, String, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    String,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, UTCDateTime, utcnow
 
 
-class RoleScope(StrEnum):
-    SYSTEM = "system"
-    ORG_UNIT = "org_unit"
+class UserStatus:
+    ACTIVE = "ACTIVE"
+    INACTIVE = "INACTIVE"
 
 
-class RoleCode(StrEnum):
-    # system roles
-    SYSTEM_ADMIN = "SYSTEM_ADMIN"
-    PUBLIC = "PUBLIC"  # every signed-in user; given at first sign-in
-    # org unit roles
-    DEPARTMENT_ADMIN = "DEPARTMENT_ADMIN"
-    MAKER = "MAKER"
-    CHECKER = "CHECKER"
-    VIEWER = "VIEWER"
+class GroupKind:
+    MANAGED = "MANAGED"
+    EVERYONE = "EVERYONE"
 
 
-# code -> (scope, display name, description). Synced into the roles table at start-up.
-ROLE_DEFINITIONS: dict[RoleCode, tuple[RoleScope, str, str]] = {
-    RoleCode.SYSTEM_ADMIN: (
-        RoleScope.SYSTEM, "System admin", "Manages departments, users and every role in any department.",
-    ),
-    RoleCode.PUBLIC: (RoleScope.SYSTEM, "Public", "Every signed-in user. Sees what is open to everyone."),
-    RoleCode.DEPARTMENT_ADMIN: (
-        RoleScope.ORG_UNIT, "Department admin", "Gives makers, checkers and viewers access to the department.",
-    ),
-    RoleCode.MAKER: (RoleScope.ORG_UNIT, "Maker", "Submits items for the department."),
-    RoleCode.CHECKER: (RoleScope.ORG_UNIT, "Checker", "Approves or rejects what makers submit."),
-    RoleCode.VIEWER: (RoleScope.ORG_UNIT, "Viewer", "Sees the department's approved items."),
-}
+class GrantSource:
+    MANUAL = "MANUAL"  # someone granted it
+    AUTO = "AUTO"  # USER at a system root, added because of a grant on a node below it
+    BOOTSTRAP = "BOOTSTRAP"  # settings.bootstrap_admins, when nobody active held ADMIN
+
+
+# --------------------------------------------------------------------------- people and groups
 
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("status IN ('ACTIVE', 'INACTIVE')", name="ck_users_status"),
+        Index("uq_users_email", "email", unique=True, sqlite_where=text("email IS NOT NULL")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    lan_id: Mapped[str] = mapped_column(String(64), unique=True)  # stored lower-case
-    # Copied from the directory at every sign-in (the directory is the source of truth).
+    lan_id: Mapped[str] = mapped_column(String(64), unique=True)  # stored lower-case; never reused
     display_name: Mapped[str] = mapped_column(String(128))
-    email: Mapped[str] = mapped_column(String(256), unique=True)
-    department: Mapped[str] = mapped_column(String(128), default="")  # directory text, not an org unit
+    email: Mapped[str | None] = mapped_column(String(256))  # unique when present
+    department: Mapped[str] = mapped_column(String(128), default="")  # directory text (profile only; grants no access)
     title: Mapped[str] = mapped_column(String(128), default="")
+    status: Mapped[str] = mapped_column(String(16), default=UserStatus.ACTIVE)
+    deactivated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
-    system_roles: Mapped[list["UserSystemRole"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan", foreign_keys="UserSystemRole.user_id"
+    @property
+    def active(self) -> bool:
+        return self.status == UserStatus.ACTIVE
+
+
+class UserGroup(Base):
+    __tablename__ = "user_group"
+    __table_args__ = (
+        CheckConstraint("kind IN ('MANAGED', 'EVERYONE')", name="ck_user_group_kind"),
+        CheckConstraint("code = upper(code) AND length(code) > 0", name="ck_user_group_code"),
+        Index("uq_user_group_everyone", "kind", unique=True, sqlite_where=text("kind = 'EVERYONE'")),
     )
-    org_unit_roles: Mapped[list["UserOrgUnitRole"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan", foreign_keys="UserOrgUnitRole.user_id"
-    )
-
-
-class Department(Base):
-    """An org unit. Its code is the key in the token's org_unit_roles claim, e.g. "RISK"."""
-
-    __tablename__ = "departments"
-    __table_args__ = (CheckConstraint("code = upper(code) AND length(code) > 0", name="ck_departments_code"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    code: Mapped[str] = mapped_column(String(32), unique=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(128))
-    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    kind: Mapped[str] = mapped_column(String(16), default=GroupKind.MANAGED)
+    description: Mapped[str] = mapped_column(String(512), default="")
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+class GroupMember(Base):
+    __tablename__ = "group_member"
+    __table_args__ = (Index("ix_group_member_user", "user_id"),)
+
+    group_id: Mapped[int] = mapped_column(ForeignKey("user_group.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True)
+    is_owner: Mapped[bool] = mapped_column(default=False)
+    added_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    added_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+# --------------------------------------------------------------------------- systems and hierarchy
+
+
+class SourceSystem(Base):
+    __tablename__ = "source_system"
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    icon: Mapped[str] = mapped_column(String(32), default="")
+    nav_order: Mapped[int] = mapped_column(default=0)
+    in_nav: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
+class HierarchyLevel(Base):
+    __tablename__ = "hierarchy_level"
+    __table_args__ = (
+        ForeignKeyConstraint(["system_code", "parent_type"], ["hierarchy_level.system_code", "hierarchy_level.node_type"]),
+    )
+
+    system_code: Mapped[str] = mapped_column(ForeignKey("source_system.code"), primary_key=True)
+    node_type: Mapped[str] = mapped_column(String(32), primary_key=True)
+    parent_type: Mapped[str | None] = mapped_column(String(32))  # None for ROOT
+
+
+class HierarchyNode(Base):
+    __tablename__ = "hierarchy_node"
+    __table_args__ = (
+        ForeignKeyConstraint(["system_code", "node_type"], ["hierarchy_level.system_code", "hierarchy_level.node_type"]),
+        # a parent is always in the same system
+        ForeignKeyConstraint(["parent_id", "system_code"], ["hierarchy_node.id", "hierarchy_node.system_code"]),
+        UniqueConstraint("id", "system_code", name="uq_hierarchy_node_id_system"),
+        UniqueConstraint("id", "system_code", "node_type", name="uq_hierarchy_node_id_system_type"),
+        UniqueConstraint("system_code", "code", name="uq_hierarchy_node_code"),
+        Index("uq_hierarchy_node_root", "system_code", unique=True, sqlite_where=text("node_type = 'ROOT'")),
+        Index("ix_hierarchy_node_parent", "parent_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    system_code: Mapped[str] = mapped_column(String(32))
+    node_type: Mapped[str] = mapped_column(String(32))
+    parent_id: Mapped[int | None] = mapped_column()
+    code: Mapped[str | None] = mapped_column(String(64))  # roots: the system code
+    name: Mapped[str] = mapped_column(String(256))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+# --------------------------------------------------------------------------- roles and permissions
+
+
+class Permission(Base):
+    __tablename__ = "permission"
+
+    system_code: Mapped[str] = mapped_column(ForeignKey("source_system.code"), primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), primary_key=True, unique=True)
+    name: Mapped[str] = mapped_column(String(256))
+
+
 class Role(Base):
-    """Reference table of the roles above (ROLE_DEFINITIONS is the source)."""
-
-    __tablename__ = "roles"
+    __tablename__ = "role"
     __table_args__ = (
-        UniqueConstraint("code", "scope", name="uq_roles_code_scope"),  # target of the composite FKs
-        CheckConstraint("scope IN ('system', 'org_unit')", name="ck_roles_scope"),
+        ForeignKeyConstraint(["system_code", "node_type"], ["hierarchy_level.system_code", "hierarchy_level.node_type"]),
     )
 
+    system_code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    node_type: Mapped[str] = mapped_column(String(32), primary_key=True)
     code: Mapped[str] = mapped_column(String(32), primary_key=True)
-    scope: Mapped[str] = mapped_column(String(16))
-    name: Mapped[str] = mapped_column(String(64))
-    description: Mapped[str] = mapped_column(String(256), default="")
+    name: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str] = mapped_column(String(512), default="")
 
 
-class UserSystemRole(Base):
-    """A system role held by a user."""
-
-    __tablename__ = "user_system_roles"
+class RolePermission(Base):
+    __tablename__ = "role_permission"
     __table_args__ = (
-        ForeignKeyConstraint(["role_code", "scope"], ["roles.code", "roles.scope"]),
-        CheckConstraint("scope = 'system'", name="ck_user_system_roles_scope"),
+        ForeignKeyConstraint(["system_code", "node_type", "role_code"], ["role.system_code", "role.node_type", "role.code"],
+                             ondelete="CASCADE"),
+        # a role only carries permissions of its own system
+        ForeignKeyConstraint(["system_code", "permission_code"], ["permission.system_code", "permission.code"]),
     )
 
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    system_code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    node_type: Mapped[str] = mapped_column(String(32), primary_key=True)
     role_code: Mapped[str] = mapped_column(String(32), primary_key=True)
-    scope: Mapped[str] = mapped_column(String(16), default=RoleScope.SYSTEM.value)
-    granted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))  # NULL = system
-    granted_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
-
-    user: Mapped[User] = relationship(back_populates="system_roles", foreign_keys=[user_id])
+    permission_code: Mapped[str] = mapped_column(String(64), primary_key=True)
 
 
-class UserOrgUnitRole(Base):
-    """An org unit role held by a user in one department."""
+# --------------------------------------------------------------------------- grants
 
-    __tablename__ = "user_org_unit_roles"
+
+class NodeGrant(Base):
+    __tablename__ = "node_grant"
     __table_args__ = (
-        ForeignKeyConstraint(["role_code", "scope"], ["roles.code", "roles.scope"]),
-        CheckConstraint("scope = 'org_unit'", name="ck_user_org_unit_roles_scope"),
-        Index("ix_user_org_unit_roles_department", "department_id", "role_code"),
+        CheckConstraint("(user_id IS NULL) <> (group_id IS NULL)", name="ck_node_grant_one_principal"),
+        CheckConstraint("source IN ('MANUAL', 'AUTO', 'BOOTSTRAP')", name="ck_node_grant_source"),
+        # system_code/node_type always match the node, and the role is one given at that level
+        ForeignKeyConstraint(["node_id", "system_code", "node_type"],
+                             ["hierarchy_node.id", "hierarchy_node.system_code", "hierarchy_node.node_type"],
+                             ondelete="CASCADE"),
+        ForeignKeyConstraint(["system_code", "node_type", "role_code"], ["role.system_code", "role.node_type", "role.code"]),
+        UniqueConstraint("node_id", "user_id", "role_code", name="uq_node_grant_user"),
+        UniqueConstraint("node_id", "group_id", "role_code", name="uq_node_grant_group"),
+        Index("ix_node_grant_user", "user_id"),
+        Index("ix_node_grant_group", "group_id"),
+        Index("ix_node_grant_node", "node_id"),
     )
 
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    department_id: Mapped[int] = mapped_column(ForeignKey("departments.id", ondelete="CASCADE"), primary_key=True)
-    role_code: Mapped[str] = mapped_column(String(32), primary_key=True)
-    scope: Mapped[str] = mapped_column(String(16), default=RoleScope.ORG_UNIT.value)
-    granted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    id: Mapped[int] = mapped_column(primary_key=True)
+    node_id: Mapped[int] = mapped_column()
+    system_code: Mapped[str] = mapped_column(String(32))
+    node_type: Mapped[str] = mapped_column(String(32))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("user_group.id", ondelete="CASCADE"))
+    role_code: Mapped[str] = mapped_column(String(32))
+    source: Mapped[str] = mapped_column(String(16), default=GrantSource.MANUAL)
+    granted_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     granted_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
-
-    user: Mapped[User] = relationship(back_populates="org_unit_roles", foreign_keys=[user_id])
-    department: Mapped[Department] = relationship()
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

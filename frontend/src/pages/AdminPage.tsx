@@ -1,35 +1,35 @@
 import { useState } from "react";
-import type { User } from "../api/auth";
-import "../styles/admin.css";
-import { DepartmentsTab } from "./admin/DepartmentsTab";
+import { can } from "../api/access";
+import type { ModulePageProps } from "../layouts/AppShell";
+import { AuditTab } from "./admin/AuditTab";
 import { RolesTab } from "./admin/RolesTab";
 import { UsersTab } from "./admin/UsersTab";
 
-type Tab = "users" | "departments" | "roles";
+type Tab = "users" | "roles" | "audit";
 
-const TABS: { key: Tab; label: string }[] = [
-  { key: "users", label: "Users" },
-  { key: "departments", label: "Departments" },
-  { key: "roles", label: "Roles" },
+/** Each tab and the permission (at the Administration root) that shows it. */
+const TABS: { key: Tab; label: string; permission: string }[] = [
+  { key: "users", label: "Users", permission: "users.manage" },
+  { key: "roles", label: "Roles", permission: "administration.use" },
+  { key: "audit", label: "Audit", permission: "audit.view" },
 ];
 
-export interface AdminTabProps {
-  token: string;
-  user: User;
-  /** The server ended the session (401), e.g. after the admin changed their own roles. */
-  onSessionEnded: (message: string) => void;
-}
+export type AdminTabProps = ModulePageProps;
 
-/** Administration (system admins): users and their roles, departments, and the role catalogue. */
+/** Administration: users, the role catalogue, and the audit trail. */
 export function AdminPage(props: AdminTabProps) {
-  const [tab, setTab] = useState<Tab>("users");
+  const tabs = TABS.filter((t) => can(props.access, t.permission, props.module.node_id));
+  const [chosen, setChosen] = useState<Tab | null>(null);
+  const tab = tabs.find((t) => t.key === chosen)?.key ?? tabs[0]?.key;
 
   return (
-    <div className="page page--admin">
-      <h1 className="page__title">Administration</h1>
+    <div className="page">
+      <div className="page-head">
+        <h1 className="page__title">Administration</h1>
+      </div>
 
       <div className="tabs" role="tablist" aria-label="Administration">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t.key}
             type="button"
@@ -38,7 +38,7 @@ export function AdminPage(props: AdminTabProps) {
             aria-selected={tab === t.key}
             aria-controls={`panel-${t.key}`}
             className="tab"
-            onClick={() => setTab(t.key)}
+            onClick={() => setChosen(t.key)}
           >
             {t.label}
           </button>
@@ -47,8 +47,8 @@ export function AdminPage(props: AdminTabProps) {
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === "users" && <UsersTab {...props} />}
-        {tab === "departments" && <DepartmentsTab {...props} />}
         {tab === "roles" && <RolesTab {...props} />}
+        {tab === "audit" && <AuditTab {...props} />}
       </div>
     </div>
   );

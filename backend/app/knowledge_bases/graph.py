@@ -1,0 +1,197 @@
+"""A small Microsoft Graph client for SharePoint document libraries, over plain HTTPS.
+
+    resolve_library(url)          the library a link points to: drive id, names, root item id
+    children(drive_id, item_id)   one folder's folders and files (all pages)
+    download(drive_id, item_id)   a file's content, streamed to a local path
+
+Every request carries the bearer token from token.token_provider(). On a 401 the provider is
+asked again (refresh=True) and the request retried once; a second 401 is GraphError(401).
+"""
+
+import base64
+import json
+import shutil
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from app.core.config import get_settings
+from app.knowledge_bases.token import TokenProvider, token_provider
+
+
+class GraphError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+@dataclass(frozen=True)
+class Library:
+    drive_id: str
+    root_item_id: str
+    library_name: str
+    site_name: str
+    web_url: str
+
+
+@dataclass(frozen=True)
+class Preview:
+    """What a library holds at its top level, to show before anything is picked."""
+
+    drive_id: str
+    root_item_id: str
+    library_name: str
+    site_name: str
+    web_url: str
+    folders: int
+    files: int
+
+
+@dataclass(frozen=True)
+class Entry:
+    item_id: str
+    name: str
+    is_folder: bool
+    size: int | None
+    version_tag: str | None  # cTag: changes when the content does
+    modified_at: datetime | None
+    child_count: int | None  # folders only
+
+
+def _share_id(url: str) -> str:
+    """Graph's /shares id for a sharing or browser URL: "u!" + unpadded base64url."""
+    return "u!" + base64.urlsafe_b64encode(url.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def clean_library_url(url: str) -> str:
+    """Drop the view page a browser shows for a library (…/Forms/AllItems.aspx) and any query."""
+    url = url.strip()
+    parts = urllib.parse.urlsplit(url)
+    path = parts.path
+    lower = path.lower()
+    if "/forms/" in lower and lower.endswith(".aspx"):
+        path = path[: lower.rindex("/forms/")]
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path.rstrip("/"), "", ""))
+
+
+def _when(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+class Graph:
+    def __init__(self, provider: TokenProvider | None = None, base_url: str | None = None):
+        self.provider = provider or token_provider()
+        self.base_url = (base_url or get_settings().graph_base_url).rstrip("/")
+        self.timeout = get_settings().graph_timeout_seconds
+        self._token: str | None = None
+
+    # ------------------------------------------------------------------ plumbing
+
+    def _open(self, url: str):
+        if not url.startswith("http"):
+            url = self.base_url + url
+        for attempt in (0, 1):
+            if self._token is None or attempt == 1:
+                self._token = self.provider.get(refresh=attempt == 1)
+            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {self._token}", "Accept": "application/json"})
+            try:
+                return urllib.request.urlopen(req, timeout=self.timeout)
+            except urllib.error.HTTPError as e:
+                if e.code == 401 and attempt == 0:
+                    continue  # ask for a fresh token and try once more
+                raise GraphError(e.code, _message(e)) from None
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                raise GraphError(0, f"Can't reach SharePoint: {getattr(e, 'reason', e)}") from None
+        raise GraphError(401, "SharePoint refused the token.")
+
+    def _json(self, url: str) -> dict[str, Any]:
+        with self._open(url) as res:
+            return json.loads(res.read().decode("utf-8"))
+
+    # ------------------------------------------------------------------ calls
+
+    def resolve_library(self, url: str) -> Library:
+        url = clean_library_url(url)
+        if not url.lower().startswith("https://") and not url.lower().startswith("http://"):
+            raise GraphError(400, "Paste the full link to a SharePoint document library.")
+        item = self._json(f"/shares/{_share_id(url)}/driveItem?$select=id,name,root,folder,parentReference,webUrl")
+        if "root" not in item:
+            raise GraphError(400, "That link is a folder or file, not a document library. Paste the library's link.")
+        drive_id = item.get("parentReference", {}).get("driveId")
+        if not drive_id:
+            raise GraphError(400, "That link isn't a document library.")
+        drive = self._json(f"/drives/{urllib.parse.quote(drive_id)}?$select=id,name,webUrl,sharePointIds")
+        site_name = ""
+        site_id = (drive.get("sharePointIds") or {}).get("siteId")
+        if site_id:
+            try:
+                site_name = self._json(f"/sites/{urllib.parse.quote(site_id)}?$select=displayName").get("displayName", "")
+            except GraphError:
+                site_name = ""
+        return Library(drive_id=drive_id, root_item_id=item["id"], library_name=drive.get("name", item.get("name", "")),
+                       site_name=site_name, web_url=drive.get("webUrl", url))
+
+    def preview(self, drive_id: str) -> Preview:
+        """The library behind a drive id: its name, site and what's at its top level."""
+        drive_id_q = urllib.parse.quote(drive_id)
+        drive = self._json(f"/drives/{drive_id_q}?$select=id,name,webUrl,sharePointIds")
+        root = self._json(f"/drives/{drive_id_q}/root?$select=id")
+        site_name = ""
+        site_id = (drive.get("sharePointIds") or {}).get("siteId")
+        if site_id:
+            try:
+                site_name = self._json(f"/sites/{urllib.parse.quote(site_id)}?$select=displayName").get("displayName", "")
+            except GraphError:
+                site_name = ""
+        top = self.children(drive_id, root["id"])
+        folders = sum(1 for e in top if e.is_folder)
+        return Preview(drive_id=drive_id, root_item_id=root["id"], library_name=drive.get("name", ""), site_name=site_name,
+                       web_url=drive.get("webUrl", ""), folders=folders, files=len(top) - folders)
+
+    def children(self, drive_id: str, item_id: str) -> list[Entry]:
+        url = (f"/drives/{urllib.parse.quote(drive_id)}/items/{urllib.parse.quote(item_id)}/children"
+               "?$select=id,name,size,folder,file,cTag,lastModifiedDateTime&$top=200")
+        out: list[Entry] = []
+        while url:
+            page = self._json(url)
+            for v in page.get("value", []):
+                folder = v.get("folder")
+                out.append(Entry(item_id=v["id"], name=v["name"], is_folder=folder is not None,
+                                 size=v.get("size"), version_tag=v.get("cTag"),
+                                 modified_at=_when(v.get("lastModifiedDateTime")),
+                                 child_count=folder.get("childCount") if folder else None))
+            url = page.get("@odata.nextLink")
+        return out
+
+    def download(self, drive_id: str, item_id: str, dest: Path) -> int:
+        """Stream the file to `dest` (through a temporary file, so a failed download never leaves a
+        half-written copy). Returns the size."""
+        tmp = dest.with_name(dest.name + ".part")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with self._open(f"/drives/{urllib.parse.quote(drive_id)}/items/{urllib.parse.quote(item_id)}/content") as res, \
+                    open(tmp, "wb") as f:
+                shutil.copyfileobj(res, f, length=1024 * 1024)
+            size = tmp.stat().st_size
+            tmp.replace(dest)
+            return size
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def _message(e: urllib.error.HTTPError) -> str:
+    try:
+        body = json.loads(e.read().decode("utf-8"))
+        return body.get("error", {}).get("message") or f"SharePoint answered {e.code}."
+    except Exception:
+        return f"SharePoint answered {e.code}."

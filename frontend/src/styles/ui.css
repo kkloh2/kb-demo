@@ -1,0 +1,1023 @@
+/* Shared page building blocks (web): tabs, panels, tables, modals, forms, buttons, pager, status pills. */
+
+/* ---------- Page (see PAGES in tokens.css) ---------- */
+.page {
+  padding: var(--sp-10) 64px var(--sp-12);
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 40px;
+  margin-bottom: var(--sp-6);
+}
+
+.page__title {
+  overflow: hidden;
+  margin: 0;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-primary);
+}
+
+.page-head__actions {
+  display: flex;
+  flex: none;
+  gap: var(--sp-3);
+  margin-left: auto;
+}
+
+.page__lede {
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-secondary);
+}
+
+/* ---------- Tabs ---------- */
+.tabs {
+  display: flex;
+  gap: var(--sp-1);
+  margin-bottom: var(--sp-6);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.tab {
+  position: relative;
+  height: 44px;
+  padding: 0 var(--sp-5);
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--text-primary);
+}
+
+.tab[aria-selected="true"] {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 3px;
+  background: var(--brand-red);
+}
+
+.tab:focus-visible {
+  outline: none;
+  border-radius: var(--radius);
+  box-shadow: var(--focus-ring);
+}
+
+/* ---------- Panel ---------- */
+.panel {
+  padding: var(--sp-6) var(--sp-6) var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+}
+
+/* Panels stacked in one tab keep the same gap as the tabs above them. */
+.panel + .panel {
+  margin-top: var(--sp-6);
+}
+
+.panel__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-6);
+  margin-bottom: var(--sp-5);
+}
+
+.panel__title {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* ---------- Table ---------- */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--fs-sm);
+}
+
+.data-table th,
+.data-table td {
+  padding: 0 var(--sp-4);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.data-table th {
+  position: relative;
+  height: 44px;
+  border-bottom: 1px solid var(--border-strong);
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.data-table th:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 25%;
+  right: 0;
+  height: 50%;
+  border-right: 1px solid var(--border-strong);
+}
+
+.data-table td {
+  height: 56px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+.data-table tbody tr:hover {
+  background: var(--gray-050);
+}
+
+/* Cells that wrap onto more lines: same 56px rows, growing only when the text needs it. */
+.data-table--wrap td {
+  height: 56px;
+  padding-top: var(--sp-3);
+  padding-bottom: var(--sp-3);
+  line-height: 1.5;
+}
+
+.truncate {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.muted {
+  color: var(--text-secondary);
+}
+
+.person {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.person__name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.person__id {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.badge {
+  display: inline-block;
+  margin: 2px var(--sp-1) 2px 0;
+  padding: 1px var(--sp-2);
+  border-radius: var(--radius);
+  background: var(--brand-red-050);
+  color: var(--brand-red-600);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.code--chip {
+  display: inline-block;
+  margin: 2px var(--sp-1) 2px 0;
+  padding: 1px var(--sp-2);
+  border-radius: var(--radius);
+  background: var(--gray-100);
+}
+
+/* ---------- Secondary button ---------- */
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 var(--sp-5);
+  border: 1px solid var(--text-primary);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.btn-secondary:hover {
+  background: var(--gray-050);
+}
+
+.btn-secondary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ---------- Modal ---------- */
+.modal {
+  width: min(640px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  box-shadow: 0 24px 64px rgba(16, 24, 40, 0.24);
+  color: var(--text-primary);
+}
+
+.modal::backdrop {
+  background: rgba(16, 24, 40, 0.45);
+}
+
+.modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-5) var(--sp-6);
+  border-bottom: 1px solid var(--border);
+}
+
+.modal__title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+
+.modal__body {
+  padding: var(--sp-6);
+}
+
+.modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-6);
+  border-top: 1px solid var(--border);
+  background: var(--gray-050);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-4) var(--sp-5);
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+
+.form-field--wide {
+  grid-column: 1 / -1;
+}
+
+.form-field > span {
+  font-weight: 600;
+}
+
+.form-field input {
+  height: 40px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  font: inherit;
+  color: var(--text-primary);
+}
+
+.form-field input[readonly] {
+  background: var(--gray-050);
+  color: var(--text-secondary);
+}
+
+.form-field input:focus {
+  outline: none;
+  border-color: var(--brand-red);
+  box-shadow: var(--focus-ring);
+}
+
+.form-field small {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.form-field textarea {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  font: inherit;
+  line-height: 1.5;
+  color: var(--text-primary);
+  resize: none; /* a fixed size that scrolls inside */
+  overflow-y: auto;
+}
+
+/* "12 / 500" under a TextArea, on the right. */
+.field-count {
+  align-self: flex-end;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+/* Several fields stacked in one column of a form grid (e.g. Time over Days). */
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  min-width: 0;
+}
+
+.form-field textarea:focus {
+  outline: none;
+  border-color: var(--brand-red);
+  box-shadow: var(--focus-ring);
+}
+
+/* ---------- Buttons (from main's knowledge-bases.css) ---------- */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 40px;
+  padding: 0 var(--sp-5);
+  border: 1px solid var(--brand-red);
+  border-radius: var(--radius);
+  background: var(--brand-red);
+  color: var(--white);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--brand-red-600);
+}
+
+.btn-primary:focus-visible,
+.btn-danger:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.btn-primary:disabled,
+.btn-danger:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 var(--sp-5);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--danger);
+  color: var(--white);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.row-actions {
+  text-align: right !important;
+  white-space: nowrap;
+}
+
+/* ---------- Pager (from main's knowledge-bases.css) ---------- */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-6);
+  padding-top: var(--sp-4);
+  font-size: var(--fs-sm);
+  color: var(--text-primary);
+}
+
+.pager__size {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.pager__nav {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+.pager__nav button {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  font: inherit;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.pager__nav button:hover:not(:disabled) {
+  background: var(--gray-100);
+}
+
+.pager__nav button:disabled {
+  color: var(--gray-300);
+  cursor: default;
+}
+
+.pager__nav button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.pager__nav svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.pager__nav .pager__page[aria-current="page"] {
+  background: var(--brand-red-050);
+  color: var(--brand-red-600);
+  font-weight: 600;
+}
+
+/* ---------- Messages ---------- */
+.admin-message {
+  margin: var(--sp-8) 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.modal__text {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Grey badge: groups, grant sources. */
+.badge--neutral {
+  background: var(--gray-100);
+  color: var(--text-primary);
+  font-weight: 400;
+}
+
+.badge--neutral strong {
+  font-weight: 700;
+}
+
+/* ---------- Role pickers in the user form ---------- */
+.role-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.role-group legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.role-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-5);
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  cursor: pointer;
+}
+
+.check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand-red);
+  cursor: pointer;
+}
+
+/* ---------- Status ---------- */
+.status {
+  display: inline-block;
+  padding: 1px var(--sp-2);
+  border-radius: var(--radius);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.status--active {
+  background: #f0faf3;
+  color: #1e6b34;
+}
+
+.status--inactive {
+  background: var(--gray-100);
+  color: var(--text-secondary);
+}
+
+.row--inactive td {
+  color: var(--text-muted);
+}
+
+/* ---------- Compact tables inside modals ---------- */
+.data-table--compact td {
+  height: 44px;
+}
+
+.data-table--compact th {
+  height: 36px;
+}
+
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ---------- Status pills (one tone per meaning) ---------- */
+.pill {
+  display: inline-block;
+  padding: 1px var(--sp-2);
+  border-radius: var(--radius);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill--ok {
+  background: #f0faf3;
+  color: #1e6b34;
+}
+
+.pill--info {
+  background: #e8f0fb;
+  color: #1f4e8c;
+}
+
+.pill--warn {
+  background: #fff4e0;
+  color: #8a5300;
+}
+
+.pill--bad {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.pill--muted {
+  background: var(--gray-100);
+  color: var(--text-secondary);
+}
+
+/* ---------- Panels: actions along the bottom ---------- */
+.panel__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  margin-top: var(--sp-6);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+
+/* A table row that opens something when clicked. */
+.row--link {
+  cursor: pointer;
+}
+
+.row--link:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--brand-red-600);
+}
+
+
+.form-grid--single {
+  grid-template-columns: 1fr;
+  max-width: 720px;
+}
+
+/* ---------- Summary cards under a module's page head (see PAGES in tokens.css) ---------- */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--sp-4);
+  margin: 0 0 var(--sp-6);
+  padding: 0;
+  list-style: none;
+}
+
+.stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--sp-1);
+  min-height: 92px;
+  overflow: hidden;
+  padding: var(--sp-5) var(--sp-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+}
+
+.stat::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 4px;
+  background: var(--brand-red);
+}
+
+.stat__value {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+.stat__label {
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+
+/* ---------- Alerts and field messages (see ALERTS in tokens.css) ---------- */
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid;
+  border-radius: var(--radius);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.alert > svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin-top: 2px;
+}
+
+.alert__text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Every banner can be cleared: a small × on the right, in the banner's own colour. */
+.alert__close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -1px calc(-1 * var(--sp-2)) -1px 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.alert__close:hover {
+  background: rgba(16, 24, 40, 0.06);
+  opacity: 1;
+}
+
+.alert__close:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.alert__close svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.alert--error {
+  border-color: #fecdca;
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.alert--warn {
+  border-color: #f5d9a8;
+  background: #fff8eb;
+  color: #8a5300;
+}
+
+.alert--info {
+  border-color: #c3d6f2;
+  background: #eef4fc;
+  color: #1f4e8c;
+}
+
+.alert--success {
+  border-color: #b7e1c1;
+  background: #f0faf3;
+  color: #1e6b34;
+}
+
+.field-error {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.field-error svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.form-field:has(.field-error) :is(input, select, textarea) {
+  border-color: var(--danger);
+}
+
+/* ---------- Large pop-up: sized to the screen, the body scrolls inside ---------- */
+.modal--large {
+  width: min(1080px, calc(100vw - 48px));
+  height: min(780px, calc(100vh - 48px));
+  max-height: none;
+}
+
+.modal--large[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.modal--large > form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.modal--large .modal__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* A text button that opens something (a folder name in a list). */
+.link-btn {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+.link-btn:focus-visible {
+  outline: none;
+  border-radius: 2px;
+  box-shadow: var(--focus-ring);
+}
+
+/* Tick boxes in a table's first column. */
+.row-check {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: var(--brand-red);
+  cursor: pointer;
+}
+
+.data-table tbody tr.row--selected {
+  background: var(--brand-red-050);
+}
+
+/* ---------- One item's page (as on document-views): back link, then the item's header ---------- */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: 0 0 var(--sp-6) calc(-1 * var(--sp-2));
+  padding: var(--sp-1) var(--sp-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--brand-red-600);
+  cursor: pointer;
+}
+
+.back-link:hover {
+  background: var(--brand-red-050);
+}
+
+.back-link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.back-link svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.detail-head {
+  margin-bottom: var(--sp-8);
+}
+
+.detail-head .page-head {
+  margin-bottom: 0;
+}
+
+.detail-head__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius);
+  background: var(--brand-red-050);
+  color: var(--brand-red);
+}
+
+.detail-head__icon svg {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+}
+
+.detail-head__desc {
+  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-md);
+  color: var(--text-secondary);
+}
+
+/* Status chip first, then small grey facts, as on document-views ("Owner  Updated just now"). */
+.detail-head__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  margin: var(--sp-3) 0 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+/* ---------- Side sheet: one thing looked at beside the page (see PAGES in tokens.css) ---------- */
+.side-sheet {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 55vw);
+  border-left: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: -16px 0 48px rgba(16, 24, 40, 0.16);
+  animation: side-sheet-in 160ms ease-out;
+}
+
+@keyframes side-sheet-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+
+.side-sheet__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-4) var(--sp-4) var(--sp-6);
+  border-bottom: 1px solid var(--border);
+}
+
+.side-sheet__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.side-sheet__icon svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.side-sheet__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.side-sheet__actions {
+  display: flex;
+  flex: none;
+  gap: var(--sp-1);
+}
+
+.side-sheet__actions .icon-btn svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.side-sheet__actions .icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.side-sheet__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--gray-100);
+}
+
+.side-sheet__body > .admin-message,
+.side-sheet__message {
+  padding: var(--sp-6);
+}
+
+.side-sheet__frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+}
+
+/* The row whose item is open in the side sheet. */
+.data-table tr.row--selected td {
+  background: var(--brand-red-050);
+}
+

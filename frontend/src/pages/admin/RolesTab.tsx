@@ -1,15 +1,28 @@
 import { useEffect, useState } from "react";
-import { listRoles, type RoleRow } from "../../api/admin";
+import { listRoles, type Catalog } from "../../api/access";
+import { SortHeader, useSort } from "../../components/Sort";
 import type { AdminTabProps } from "../AdminPage";
-import { ErrorMessage, useErrors } from "./common";
+import { ErrorMessage, useErrors } from "../../components/common";
 
+const LEVEL: Record<string, string> = { ROOT: "System" };
+
+/** The role catalogue: defined in code, read-only here. */
 export function RolesTab({ token, onSessionEnded }: AdminTabProps) {
-  const [rows, setRows] = useState<RoleRow[] | null>(null);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
   const { error, fail } = useErrors(onSessionEnded);
 
   useEffect(() => {
-    listRoles(token).then(setRows).catch(fail);
+    listRoles(token).then(setCatalog).catch(fail);
   }, [token, fail]);
+
+  const { sorted, sort, toggle } = useSort(
+    catalog?.roles ?? [],
+    {
+      role: { value: (r) => r.name },
+      held: { value: (r) => `${r.system} ${r.node_type === "ROOT" ? "" : r.node_type}` },
+    },
+    { key: "held", dir: "asc" },
+  );
 
   return (
     <section className="panel" aria-labelledby="roles-title">
@@ -18,42 +31,50 @@ export function RolesTab({ token, onSessionEnded }: AdminTabProps) {
           <h2 id="roles-title" className="panel__title">
             Roles
           </h2>
-          <p className="panel__desc">
-            What each role is for. Roles are defined by the platform and can't be edited here; give them to people
-            from the Users tab.
-          </p>
         </div>
       </div>
 
       {error ? (
         <ErrorMessage>{error}</ErrorMessage>
-      ) : rows === null ? (
+      ) : catalog === null ? (
         <p className="admin-message">Loading roles…</p>
       ) : (
         <table className="data-table data-table--wrap">
           <colgroup>
-            <col style={{ width: "24%" }} />
-            <col style={{ width: "18%" }} />
+            <col style={{ width: "20%" }} />
+            <col style={{ width: "16%" }} />
+            <col style={{ width: "28%" }} />
             <col />
           </colgroup>
           <thead>
             <tr>
-              <th scope="col">Role</th>
-              <th scope="col">Held</th>
-              <th scope="col">Description</th>
+              <SortHeader label="Role" sortKey="role" sort={sort} onSort={toggle} />
+              <SortHeader label="Held on" sortKey="held" sort={sort} onSort={toggle} />
+              <SortHeader label="Description" sort={sort} onSort={toggle} />
+              <SortHeader label="Permissions" sort={sort} onSort={toggle} />
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.code}>
+            {sorted.map((r) => (
+              <tr key={`${r.system}/${r.node_type}/${r.code}`}>
                 <td>
                   <div className="person">
                     <span className="person__name">{r.name}</span>
                     <span className="person__id">{r.code}</span>
                   </div>
                 </td>
-                <td>{r.scope === "system" ? "System-wide" : "Per department"}</td>
+                <td>
+                  {r.system}
+                  <div className="person__id">{LEVEL[r.node_type] ?? r.node_type}</div>
+                </td>
                 <td className="muted">{r.description}</td>
+                <td>
+                  {r.permissions.map((p) => (
+                    <span key={p} className="code code--chip">
+                      {p}
+                    </span>
+                  ))}
+                </td>
               </tr>
             ))}
           </tbody>

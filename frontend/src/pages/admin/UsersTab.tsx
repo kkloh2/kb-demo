@@ -1,46 +1,48 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
-  deleteUser,
-  listDepartments,
-  listRoles,
+  deactivateUser,
   listUsers,
+  reactivateUser,
   upsertUser,
   type AdminUser,
-  type DepartmentRow,
-  type OrgUnitRoles,
-  type RoleRow,
-} from "../../api/admin";
+} from "../../api/access";
 import { ApiError } from "../../api/http";
-import { PlusIcon } from "../../components/Icons";
+import { PlusIcon, UserCheckIcon, UserOffIcon } from "../../components/Icons";
+import { FieldError, Form } from "../../components/Form";
 import { Modal } from "../../components/Modal";
 import { Pager, usePagination } from "../../components/Pager";
+import { SortHeader, useSort } from "../../components/Sort";
 import type { AdminTabProps } from "../AdminPage";
-import { ConfirmDelete, ErrorMessage, Notice, roleNamer, useErrors } from "./common";
+import { Alert, Confirm, ErrorMessage, Notice, StatusBadge, useErrors, when } from "../../components/common";
 
-type Editing = { mode: "add" } | { mode: "edit"; user: AdminUser } | null;
+type Toggling = { user: AdminUser; to: "deactivate" | "reactivate" } | null;
 
-export function UsersTab({ token, user: me, onSessionEnded }: AdminTabProps) {
+export function UsersTab({ token, user: me, onAccessChanged, onSessionEnded }: AdminTabProps) {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
-  const [departments, setDepartments] = useState<DepartmentRow[]>([]);
-  const [roles, setRoles] = useState<RoleRow[] | null>(null);
-  const [editing, setEditing] = useState<Editing>(null);
-  const [deleting, setDeleting] = useState<AdminUser | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [toggling, setToggling] = useState<Toggling>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { error, fail } = useErrors(onSessionEnded);
 
   const load = useCallback(() => {
-    Promise.all([listUsers(token), listDepartments(token), listRoles(token)])
-      .then(([u, d, r]) => {
-        setUsers(u);
-        setDepartments(d);
-        setRoles(r);
-      })
-      .catch(fail);
+    listUsers(token, true).then(setUsers).catch(fail); // everyone, active or not: Status shows which
   }, [token, fail]);
   useEffect(load, [load]);
 
-  const roleName = roleNamer(roles);
-  const { rows, ...pager } = usePagination(users ?? []);
+  const { sorted, sort, toggle } = useSort(
+    users ?? [],
+    {
+      lan_id: { value: (u) => u.lan_id },
+      name: { value: (u) => u.display_name },
+      department: { value: (u) => u.department },
+      title: { value: (u) => u.title },
+      email: { value: (u) => u.email },
+      status: { value: (u) => u.status },
+      last_login: { value: (u) => u.last_login_at, desc: true },
+    },
+    { key: "lan_id", dir: "asc" },
+  );
+  const { rows, ...pager } = usePagination(sorted);
 
   return (
     <section className="panel" aria-labelledby="users-title">
@@ -49,18 +51,14 @@ export function UsersTab({ token, user: me, onSessionEnded }: AdminTabProps) {
           <h2 id="users-title" className="panel__title">
             Manage users
           </h2>
-          <p className="panel__desc">
-            Everyone who has signed in, or been added here, with their system roles and their roles in each
-            department. Changing someone's roles signs them out, so their next sign-in picks up the change.
-          </p>
         </div>
-        <button type="button" className="btn-primary" onClick={() => setEditing({ mode: "add" })}>
+        <button type="button" className="btn-primary" onClick={() => setAdding(true)}>
           <PlusIcon />
           Add user
         </button>
       </div>
 
-      <Notice>{notice}</Notice>
+      <Notice onClose={() => setNotice(null)}>{notice}</Notice>
 
       {error ? (
         <ErrorMessage>{error}</ErrorMessage>
@@ -70,20 +68,24 @@ export function UsersTab({ token, user: me, onSessionEnded }: AdminTabProps) {
         <>
           <table className="data-table">
             <colgroup>
-              <col style={{ width: "20%" }} />
-              <col style={{ width: "20%" }} />
-              <col style={{ width: "14%" }} />
-              <col style={{ width: "14%" }} />
+              <col style={{ width: "11%" }} />
+              <col style={{ width: "15%" }} />
+              <col style={{ width: "15%" }} />
+              <col style={{ width: "15%" }} />
               <col />
-              <col style={{ width: "128px" }} />
+              <col style={{ width: "120px" }} />
+              <col style={{ width: "170px" }} />
+              <col style={{ width: "64px" }} />
             </colgroup>
             <thead>
               <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Email</th>
-                <th scope="col">Department</th>
-                <th scope="col">System roles</th>
-                <th scope="col">Department roles</th>
+                <SortHeader label="LAN ID" sortKey="lan_id" sort={sort} onSort={toggle} />
+                <SortHeader label="Name" sortKey="name" sort={sort} onSort={toggle} />
+                <SortHeader label="Department" sortKey="department" sort={sort} onSort={toggle} />
+                <SortHeader label="Title" sortKey="title" sort={sort} onSort={toggle} />
+                <SortHeader label="Email" sortKey="email" sort={sort} onSort={toggle} />
+                <SortHeader label="Status" sortKey="status" sort={sort} onSort={toggle} />
+                <SortHeader label="Last sign-in" sortKey="last_login" sort={sort} onSort={toggle} />
                 <th scope="col">
                   <span className="visually-hidden">Actions</span>
                 </th>
@@ -91,47 +93,28 @@ export function UsersTab({ token, user: me, onSessionEnded }: AdminTabProps) {
             </thead>
             <tbody>
               {rows.map((u) => (
-                <tr key={u.lan_id}>
-                  <td>
-                    <div className="person">
-                      <span className="person__name">{u.display_name}</span>
-                      <span className="person__id">
-                        {u.lan_id}
-                        {u.title ? ` · ${u.title}` : ""}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="truncate">{u.email}</td>
+                <tr key={u.lan_id} className={u.status === "INACTIVE" ? "row--inactive" : undefined}>
+                  <td className="truncate">{u.lan_id}</td>
+                  <td className="truncate">{u.display_name}</td>
                   <td className="truncate">{u.department || <span className="muted">—</span>}</td>
+                  <td className="truncate">{u.title || <span className="muted">—</span>}</td>
+                  <td className="truncate">{u.email ?? <span className="muted">—</span>}</td>
                   <td>
-                    {u.system_roles.length ? (
-                      u.system_roles.map((r) => (
-                        <span key={r} className="badge">
-                          {roleName(r)}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="muted">None</span>
-                    )}
+                    <StatusBadge status={u.status} />
                   </td>
-                  <td>
-                    {Object.keys(u.org_unit_roles).length ? (
-                      Object.entries(u.org_unit_roles).map(([code, rs]) => (
-                        <span key={code} className="badge badge--neutral">
-                          <strong>{code}</strong> {rs.map(roleName).join(", ")}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="muted">None</span>
-                    )}
-                  </td>
+                  <td className="muted">{u.last_login_at ? when(u.last_login_at) : "Never"}</td>
                   <td className="row-actions">
-                    <button type="button" className="btn-link" onClick={() => setEditing({ mode: "edit", user: u })}>
-                      Edit
-                    </button>
-                    {u.lan_id !== me.username && (
-                      <button type="button" className="btn-link btn-link--danger" onClick={() => setDeleting(u)}>
-                        Delete
+                    {u.lan_id === me.username ? (
+                      <button type="button" className="row-btn" disabled aria-label="You can't deactivate yourself">
+                        <UserOffIcon />
+                      </button>
+                    ) : u.status === "ACTIVE" ? (
+                      <button type="button" className="row-btn row-btn--danger" aria-label={`Deactivate ${u.display_name}`} onClick={() => setToggling({ user: u, to: "deactivate" })}>
+                        <UserOffIcon />
+                      </button>
+                    ) : (
+                      <button type="button" className="row-btn" aria-label={`Reactivate ${u.display_name}`} onClick={() => setToggling({ user: u, to: "reactivate" })}>
+                        <UserCheckIcon />
                       </button>
                     )}
                   </td>
@@ -143,21 +126,14 @@ export function UsersTab({ token, user: me, onSessionEnded }: AdminTabProps) {
         </>
       )}
 
-      <Modal
-        open={editing !== null}
-        title={editing?.mode === "edit" ? `Edit ${editing.user.display_name}` : "Add user"}
-        onClose={() => setEditing(null)}
-      >
-        {editing && (
+      <Modal open={adding} title="Add user" onClose={() => setAdding(false)}>
+        {adding && (
           <UserForm
             token={token}
-            existing={editing.mode === "edit" ? editing.user : null}
-            departments={departments}
-            roles={roles ?? []}
-            onCancel={() => setEditing(null)}
-            onSaved={(u, created) => {
-              setEditing(null);
-              setNotice(`${created ? "Added" : "Saved"} ${u.display_name} (${u.lan_id}).`);
+            onCancel={() => setAdding(false)}
+            onSaved={(u) => {
+              setAdding(false);
+              setNotice(`Added ${u.display_name} (${u.lan_id}).`);
               load();
             }}
             onSessionEnded={onSessionEnded}
@@ -165,22 +141,39 @@ export function UsersTab({ token, user: me, onSessionEnded }: AdminTabProps) {
         )}
       </Modal>
 
-      <Modal open={deleting !== null} title="Delete user" onClose={() => setDeleting(null)}>
-        {deleting && (
-          <ConfirmDelete
+      <Modal
+        open={toggling !== null}
+        title={toggling?.to === "deactivate" ? "Deactivate user" : "Reactivate user"}
+        onClose={() => setToggling(null)}
+      >
+        {toggling && (
+          <Confirm
+            danger={toggling.to === "deactivate"}
             message={
-              <>
-                Delete <strong>{deleting.display_name}</strong> ({deleting.lan_id}) and all their roles? They're
-                signed out now. If the directory still lets them in, they come back as a new user with Public only.
-              </>
+              toggling.to === "deactivate" ? (
+                <>
+                  Deactivate <strong>{toggling.user.display_name}</strong> ({toggling.user.lan_id})? They're signed out
+                  now and can't sign in again. Their groups and access are kept, but count for nothing until they're
+                  reactivated.
+                </>
+              ) : (
+                <>
+                  Reactivate <strong>{toggling.user.display_name}</strong> ({toggling.user.lan_id})? They can sign in
+                  again, with the groups and access they had.
+                </>
+              )
             }
-            confirmLabel="Delete user"
-            onCancel={() => setDeleting(null)}
+            confirmLabel={toggling.to === "deactivate" ? "Deactivate" : "Reactivate"}
+            icon={toggling.to === "deactivate" ? <UserOffIcon /> : <UserCheckIcon />}
+            busyLabel={toggling.to === "deactivate" ? "Deactivating…" : "Reactivating…"}
+            onCancel={() => setToggling(null)}
             onConfirm={async () => {
-              await deleteUser(token, deleting.lan_id);
-              setDeleting(null);
-              setNotice(`Deleted ${deleting.display_name} (${deleting.lan_id}).`);
+              const { user, to } = toggling;
+              await (to === "deactivate" ? deactivateUser : reactivateUser)(token, user.lan_id);
+              setToggling(null);
+              setNotice(`${to === "deactivate" ? "Deactivated" : "Reactivated"} ${user.display_name} (${user.lan_id}).`);
               load();
+              onAccessChanged();
             }}
           />
         )}
@@ -189,66 +182,29 @@ export function UsersTab({ token, user: me, onSessionEnded }: AdminTabProps) {
   );
 }
 
-// --------------------------------------------------------------------------- add / edit form
-
-const EXCLUSIVE: Record<string, string> = { MAKER: "CHECKER", CHECKER: "MAKER" };
+// --------------------------------------------------------------------------- add
 
 function UserForm({
   token,
-  existing,
-  departments,
-  roles,
   onCancel,
   onSaved,
   onSessionEnded,
 }: {
   token: string;
-  existing: AdminUser | null;
-  departments: DepartmentRow[];
-  roles: RoleRow[];
   onCancel: () => void;
-  onSaved: (u: AdminUser, created: boolean) => void;
+  onSaved: (u: AdminUser) => void;
   onSessionEnded: (message: string) => void;
 }) {
-  const systemRoles = roles.filter((r) => r.scope === "system");
-  const orgRoles = roles.filter((r) => r.scope === "org_unit");
   const [form, setForm] = useState({
-    lan_id: existing?.lan_id ?? "",
-    display_name: existing?.display_name ?? "",
-    email: existing?.email ?? "",
-    title: existing?.title ?? "",
-    department: existing?.department ?? "",
+    lan_id: "",
+    display_name: "",
+    email: "",
+    department: "",
+    title: "",
   });
-  const [system, setSystem] = useState<Set<string>>(new Set(existing ? existing.system_roles : ["PUBLIC"]));
-  const [org, setOrg] = useState<OrgUnitRoles>(existing?.org_unit_roles ?? {});
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
-
-  function toggleSystem(code: string) {
-    setSystem((s) => {
-      const next = new Set(s);
-      if (next.has(code)) next.delete(code);
-      else next.add(code);
-      return next;
-    });
-  }
-
-  function toggleOrg(dept: string, code: string) {
-    setOrg((o) => {
-      const held = new Set(o[dept] ?? []);
-      if (held.has(code)) held.delete(code);
-      else {
-        held.add(code);
-        if (EXCLUSIVE[code]) held.delete(EXCLUSIVE[code]); // one person can't be both maker and checker
-      }
-      const next = { ...o, [dept]: [...held].sort() };
-      if (!held.size) delete next[dept];
-      return next;
-    });
-  }
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -257,13 +213,11 @@ function UserForm({
     try {
       const saved = await upsertUser(token, form.lan_id.trim(), {
         display_name: form.display_name,
-        email: form.email,
+        email: form.email.trim() || null,
         department: form.department,
         title: form.title,
-        system_roles: [...system].sort(),
-        org_unit_roles: org,
       });
-      onSaved(saved, existing === null);
+      onSaved(saved);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onSessionEnded(err.message);
       else setError(err instanceof Error ? err.message : "Couldn't save the user.");
@@ -272,93 +226,33 @@ function UserForm({
   }
 
   return (
-    <form onSubmit={submit}>
+    <Form onSubmit={submit}>
       <div className="modal__body">
-        {error && (
-          <p className="alert" role="alert">
-            {error}
-          </p>
-        )}
+        <Alert>{error}</Alert>
         <div className="form-grid">
           <label className="form-field">
             <span>LAN ID</span>
-            <input
-              value={form.lan_id}
-              onChange={set("lan_id")}
-              readOnly={existing !== null}
-              required
-              autoFocus={existing === null}
-            />
+            <input name="lan_id" value={form.lan_id} onChange={set("lan_id")} required autoFocus />
+            <FieldError name="lan_id" />
           </label>
           <label className="form-field">
             <span>Name</span>
-            <input value={form.display_name} onChange={set("display_name")} required />
+            <input name="display_name" value={form.display_name} onChange={set("display_name")} required />
+            <FieldError name="display_name" />
           </label>
           <label className="form-field">
             <span>Email</span>
-            <input type="email" value={form.email} onChange={set("email")} required />
+            <input name="email" type="email" value={form.email} onChange={set("email")} />
+            <FieldError name="email" />
           </label>
           <label className="form-field">
-            <span>Job title</span>
+            <span>Department</span>
+            <input value={form.department} onChange={set("department")} />
+          </label>
+          <label className="form-field">
+            <span>Title</span>
             <input value={form.title} onChange={set("title")} />
           </label>
-          <label className="form-field form-field--wide">
-            <span>Department (from the directory)</span>
-            <input value={form.department} onChange={set("department")} placeholder="e.g. Risk Management" />
-            <small>Name, email, department and job title are refreshed from the directory at each sign-in.</small>
-          </label>
-
-          <fieldset className="form-field form-field--wide role-group">
-            <legend>System roles</legend>
-            <div className="role-checks">
-              {systemRoles.map((r) => (
-                <label key={r.code} className="check" title={r.description}>
-                  <input type="checkbox" checked={system.has(r.code)} onChange={() => toggleSystem(r.code)} />
-                  {r.name}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-
-          <fieldset className="form-field form-field--wide role-group">
-            <legend>Department roles</legend>
-            {departments.length === 0 ? (
-              <small>No departments yet. Add one in the Departments tab.</small>
-            ) : (
-              <table className="role-matrix">
-                <thead>
-                  <tr>
-                    <th scope="col">Department</th>
-                    {orgRoles.map((r) => (
-                      <th key={r.code} scope="col" title={r.description}>
-                        {r.name}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {departments.map((d) => (
-                    <tr key={d.code}>
-                      <th scope="row">
-                        <span className="code">{d.code}</span> <span className="muted">{d.name}</span>
-                      </th>
-                      {orgRoles.map((r) => (
-                        <td key={r.code}>
-                          <input
-                            type="checkbox"
-                            aria-label={`${r.name} in ${d.name}`}
-                            checked={(org[d.code] ?? []).includes(r.code)}
-                            onChange={() => toggleOrg(d.code, r.code)}
-                          />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            <small>Maker and checker can't both be held in one department.</small>
-          </fieldset>
         </div>
       </div>
       <div className="modal__footer">
@@ -366,9 +260,10 @@ function UserForm({
           Cancel
         </button>
         <button type="submit" className="btn-primary" disabled={saving}>
-          {saving ? "Saving…" : existing ? "Save" : "Add user"}
+          <PlusIcon />
+          {saving ? "Adding…" : "Add user"}
         </button>
       </div>
-    </form>
+    </Form>
   );
 }

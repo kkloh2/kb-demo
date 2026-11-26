@@ -1,0 +1,155 @@
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field
+
+DESCRIPTION_MAX = 500  # the frontend shows the same limit (DESCRIPTION_MAX in api/knowledgeBases.ts)
+
+
+class ResolveIn(BaseModel):
+    url: str = Field(min_length=1, max_length=2048, description="Link to a SharePoint document library")
+
+
+class LibraryOut(BaseModel):
+    drive_id: str
+    root_item_id: str
+    library_name: str
+    site_name: str
+    web_url: str
+
+
+class PreviewOut(LibraryOut):
+    """A library's top level, shown when its link is validated."""
+
+    folders: int
+    files: int
+
+
+class EntryOut(BaseModel):
+    """A folder or file in SharePoint (for picking what to sync)."""
+
+    item_id: str
+    name: str
+    kind: Literal["FOLDER", "FILE"]
+    size: int | None
+    modified_at: datetime | None
+    child_count: int | None
+
+
+class ScopeIn(BaseModel):
+    item_id: str = Field(min_length=1, max_length=256)
+    kind: Literal["FOLDER", "FILE"]
+    mode: Literal["INCLUDE", "EXCLUDE"] = "INCLUDE"
+    path: str = Field(max_length=2048, description='In the library, e.g. "/Policies/Credit"')
+
+
+Schedule = Literal["MANUAL", "DAILY"]
+SyncTime = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description='"HH:MM", for DAILY')]
+SyncDays = Annotated[list[Annotated[int, Field(ge=0, le=6)]], Field(min_length=1, description="0 = Monday … 6 = Sunday")]
+
+
+class KbIn(BaseModel):
+    name: str = Field(min_length=1, max_length=256)
+    description: str = Field(default="", max_length=DESCRIPTION_MAX)
+    library_url: str = Field(min_length=1, max_length=2048)
+    sync_schedule: Schedule = "MANUAL"
+    sync_time: SyncTime = "02:00"
+    sync_days: SyncDays = [0, 1, 2, 3, 4, 5, 6]
+    max_file_mb: int = Field(default=100, ge=1, le=10240)
+    scope: list[ScopeIn] = Field(min_length=1)
+
+
+class KbPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=256)
+    description: str | None = Field(default=None, max_length=DESCRIPTION_MAX)
+    sync_schedule: Schedule | None = None
+    sync_time: SyncTime | None = None
+    sync_days: SyncDays | None = None
+    max_file_mb: int | None = Field(default=None, ge=1, le=10240)
+    scope: list[ScopeIn] | None = Field(default=None, min_length=1)
+
+
+class KbOut(BaseModel):
+    id: int
+    name: str
+    description: str
+    library_url: str
+    library_name: str
+    site_name: str
+    sync_schedule: str
+    sync_time: str
+    sync_days: list[int]
+    timezone: str = Field(description="The clock sync_time and sync_days are read on")
+    max_file_mb: int
+    sync_status: str = Field(description='"SYNCING", "READY", "PARTIAL" or "FAILED"')
+    running: bool
+    last_sync_at: datetime | None
+    last_changed_at: datetime | None = Field(description="When a sync last added, changed or removed a file")
+    next_sync_at: datetime | None
+    created_by: str | None
+    created_at: datetime
+    updated_by: str | None
+    updated_at: datetime = Field(description="When the settings last changed (not syncs)")
+    files: dict[str, int] = Field(description="Files per status")
+    permissions: list[str]
+
+
+class KbListOut(BaseModel):
+    can_create: bool
+    mock: bool = Field(description="A local folder stands in for SharePoint (development)")
+    timezone: str = Field(description="The clock daily syncs run on")
+    items: list[KbOut]
+
+
+class ScopeOut(ScopeIn):
+    pass
+
+
+class KbDetailOut(KbOut):
+    drive_id: str
+    root_item_id: str
+    scope: list[ScopeOut]
+
+
+class ItemOut(BaseModel):
+    item_id: str
+    kind: str
+    name: str
+    path: str
+    size: int | None
+    modified_at: datetime | None
+    status: str
+    error: str | None
+    synced_at: datetime | None
+    has_local_copy: bool  # a copy is on disk: it can be viewed and is in the knowledge base
+
+
+class RunOut(BaseModel):
+    id: int
+    trigger: str
+    started_by: str | None
+    started_at: datetime
+    finished_at: datetime | None
+    status: str
+    error: str | None
+    added: int
+    modified: int
+    unmodified: int
+    deleted: int
+    failed: int
+    skipped: int
+    blocked: int
+
+
+class RunItemOut(BaseModel):
+    """One file in a sync's report (a report is always about files)."""
+
+    item_id: str
+    path: str
+    size: int | None
+    status: str
+    error: str | None
+
+
+class RunDetailOut(RunOut):
+    items: list[RunItemOut]

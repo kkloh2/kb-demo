@@ -14,9 +14,23 @@ users:
     department: Technology
     title: Platform Administrator
 
-  analyst:
-    password: datahub123
+  risk.admin:
+    password: demo123
     display_name: Alex Tan
     email: alex.tan@datahub.local
+    department: Risk Management
+    title: Data Analyst
+  
+  risk.maker:
+    password: demo123
+    display_name: Annie Tan
+    email: annie.tan@datahub.local
+    department: Risk Management
+    title: Data Analyst
+  
+  risk.checker:
+    password: demo123
+    display_name: Peter Savoy
+    email: peter.savoy@datahub.local
     department: Risk Management
     title: Data Analyst

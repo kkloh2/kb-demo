@@ -6,10 +6,12 @@ interface Props {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** "large": sized to the screen (most of it), for browsing and picking; the body scrolls inside. */
+  size?: "default" | "large";
 }
 
 /** Native <dialog>: focus is trapped inside and Escape closes it. */
-export function Modal({ open, title, onClose, children }: Props) {
+export function Modal({ open, title, onClose, children, size = "default" }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -22,7 +24,7 @@ export function Modal({ open, title, onClose, children }: Props) {
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={size === "large" ? "modal modal--large" : "modal"}
       aria-labelledby="modal-title"
       onCancel={(e) => {
         e.preventDefault();

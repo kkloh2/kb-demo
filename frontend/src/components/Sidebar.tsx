@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import type { User } from "../api/auth";
-import { PanelIcon, SettingsIcon } from "./Icons";
+import { PanelIcon } from "./Icons";
 import { UserMenu } from "./UserMenu";
 
-/** A page reachable from the navigation panel. Features add their own entries. */
+/** A module in the navigation panel (from GET /api/me/access). */
 export interface NavItem {
   key: string;
   label: string;
@@ -18,11 +18,9 @@ interface Props {
   onToggle: () => void;
   onNavigate: (key: string) => void;
   onSignOut: () => void;
-  /** Show the Administration entry (system admins). Navigates with the key "admin". */
-  showAdmin?: boolean;
 }
 
-export function Sidebar({ user, items, active, collapsed, onToggle, onNavigate, onSignOut, showAdmin }: Props) {
+export function Sidebar({ user, items, active, collapsed, onToggle, onNavigate, onSignOut }: Props) {
   return (
     <aside className={`sidebar${collapsed ? " sidebar--collapsed" : ""}`}>
       <div className="sidebar__brand">
@@ -34,7 +32,6 @@ export function Sidebar({ user, items, active, collapsed, onToggle, onNavigate, 
             className="brand-toggle"
             onClick={onToggle}
             aria-label="Expand navigation"
-            title="Expand navigation"
           >
             <img src="/ocbc-symbol.svg" alt="" />
             <PanelIcon expand />
@@ -48,7 +45,6 @@ export function Sidebar({ user, items, active, collapsed, onToggle, onNavigate, 
               className="icon-btn sidebar__collapse"
               onClick={onToggle}
               aria-label="Collapse navigation"
-              title="Collapse navigation"
             >
               <PanelIcon />
             </button>
@@ -65,7 +61,6 @@ export function Sidebar({ user, items, active, collapsed, onToggle, onNavigate, 
                 className="nav-item"
                 aria-current={item.key === active ? "page" : undefined}
                 onClick={() => onNavigate(item.key)}
-                title={collapsed ? item.label : undefined}
               >
                 {item.icon}
                 <span className="nav-item__label">{item.label}</span>
@@ -76,18 +71,6 @@ export function Sidebar({ user, items, active, collapsed, onToggle, onNavigate, 
       </nav>
 
       <div className="sidebar__user">
-        {showAdmin && (
-          <button
-            type="button"
-            className="nav-item sidebar__admin"
-            aria-current={active === "admin" ? "page" : undefined}
-            onClick={() => onNavigate("admin")}
-            title={collapsed ? "Administration" : undefined}
-          >
-            <SettingsIcon />
-            <span className="nav-item__label">Administration</span>
-          </button>
-        )}
         <UserMenu user={user} collapsed={collapsed} onSignOut={onSignOut} />
       </div>
     </aside>

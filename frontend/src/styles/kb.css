@@ -1,0 +1,230 @@
+/* Knowledge bases: the creation steps, the selection tree, and a knowledge base's header. */
+
+/* ---------- Steps (New knowledge base) ---------- */
+.steps {
+  display: flex;
+  gap: var(--sp-8);
+  margin: 0 0 var(--sp-6);
+  padding: 0 0 var(--sp-4);
+  border-bottom: 1px solid var(--border);
+  list-style: none;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.steps__item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 600;
+}
+
+.steps__num {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font-size: var(--fs-xs);
+}
+
+.steps__item[aria-current="step"] {
+  color: var(--text-primary);
+}
+
+.steps__item[aria-current="step"] .steps__num {
+  border-color: var(--brand-red);
+  background: var(--brand-red);
+  color: var(--white);
+}
+
+.steps__item[data-done] .steps__num {
+  border-color: var(--text-primary);
+  color: var(--text-primary);
+}
+
+/* ---------- Picking folders and files (ScopePicker) ---------- */
+.picker {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.picker__toolbar {
+  justify-content: space-between;
+  margin-bottom: var(--sp-3);
+}
+
+.picker__summary {
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+
+.picker__list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.picker__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-surface);
+}
+
+.picker__table td {
+  height: 48px;
+}
+
+.picker__list > .admin-message,
+.picker__list > .alert {
+  margin: var(--sp-4);
+}
+
+/* On the Settings tab the picker gets a fixed, scrolling height. */
+.picker-frame {
+  display: flex;
+  height: 420px;
+}
+
+/* Where you are in the library: Library › Folder › Folder */
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 28px;
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-sm);
+}
+
+.crumbs__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--text-muted);
+}
+
+.crumbs__item svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.crumbs__link {
+  padding: 2px var(--sp-1);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  font: inherit;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.crumbs__link:hover {
+  background: var(--gray-100);
+  color: var(--text-primary);
+}
+
+.crumbs__here {
+  padding: 2px var(--sp-1);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+/* ---------- One knowledge base ---------- */
+.item-name {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+}
+
+.item-name__icon {
+  display: grid;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.item-name__icon svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+/* ---------- Days a daily sync runs on ---------- */
+.day-picks {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.day-picks legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.day-picks__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.day-pick {
+  position: relative;
+  cursor: pointer;
+}
+
+.day-pick input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.day-pick span {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 40px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.day-pick input:checked + span {
+  border-color: var(--brand-red);
+  background: var(--brand-red-050);
+  color: var(--brand-red-600);
+}
+
+.day-pick input:focus-visible + span {
+  box-shadow: var(--focus-ring);
+}
+
+.day-picks:has(.field-error) .day-pick span {
+  border-color: var(--danger);
+}
+
+/* ---------- Step 1: the link and its Validate button, then what's behind it ---------- */
+.inline-field {
+  display: flex;
+  gap: var(--sp-3);
+}
+
+.inline-field input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- Sync reports ---------- */
+/* The sync being reported on: wide enough for "26 Nov 2026, 10:36 · Scheduled". */
+.filter--wide .select__field {
+  min-width: 320px;
+}

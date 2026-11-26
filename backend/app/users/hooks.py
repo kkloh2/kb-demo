@@ -1,43 +1,42 @@
-"""The users module's auth sign-in hooks. Registered in app.main, in this order:
+"""The users module's auth sign-in hook, registered in app.main.
 
-    record_sign_in   create or refresh the user from the directory details; a new user gets
-                     PUBLIC (bootstrap system admins are seeded at start-up, see seed.py)
-    add_roles_claim  put the person's roles in the access token:
-                     {"system_roles": [...], "org_unit_roles": {"RISK": [...], ...}}
+    record_sign_in   refuse inactive users; create or refresh the user from the directory details
 
-Both run inside auth's sign-in transaction (auth commits), after the directory has accepted
-the password. A hook can refuse the sign-in by raising app.auth.errors.Unauthenticated;
-that is where deactivated users will be refused.
+It runs inside auth's sign-in transaction (auth commits), after the directory has accepted the
+password. It adds no token claims: access is read from the database on every request.
 """
 
-from typing import Any
-
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth.errors import Unauthenticated
 from app.auth.identity import Identity
+from app.audit import service as audit
 from app.db.base import utcnow
 from app.users import service
-from app.users.models import RoleCode, User
+from app.users.models import User
+
+INACTIVE = "Your Data Hub account is inactive. Ask an administrator to reactivate it."
 
 
 def record_sign_in(db: Session, identity: Identity) -> None:
-    """Create or refresh the user from the directory details. Adds no token claims."""
     user = service.get_by_lan_id(db, identity.lan_id)
-    is_new = user is None
+    if user is not None and not user.active:
+        raise Unauthenticated(INACTIVE)
+    created = user is None
     if user is None:
         user = User(lan_id=identity.lan_id)
         db.add(user)
-    user.display_name = identity.display_name
-    user.email = identity.email
+    user.display_name = identity.display_name or identity.lan_id
+    email = (identity.email or "").strip().lower() or None
+    if email is not None and db.scalar(select(User.id).where(User.email == email, User.lan_id != identity.lan_id)):
+        email = None  # someone else has it; don't let a directory quirk block the sign-in
+    user.email = email
     user.department = identity.department
     user.title = identity.title
     user.last_login_at = utcnow()
-    db.flush()  # user.id for the role rows below
-
-    if is_new:
-        service.ensure_system_role(db, user, RoleCode.PUBLIC)
-
-
-def add_roles_claim(db: Session, identity: Identity) -> dict[str, Any]:
-    """Put the person's system and org unit roles in the access token."""
-    return service.roles_claims(db, service.get_by_lan_id(db, identity.lan_id))
+    db.flush()
+    if created:
+        audit.record(db, "user.created", target_type="user", target_id=user.lan_id, user=user.lan_id,
+                     reason="first_sign_in")
+    audit.record(db, "user.signed_in", actor_id=user.id, target_type="user", target_id=user.lan_id)
