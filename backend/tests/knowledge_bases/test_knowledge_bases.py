@@ -10,7 +10,7 @@ import pytest
 from app.core.config import get_settings
 from app.db.base import utcnow
 from app.db.session import new_session
-from app.knowledge_bases import scheduler, sync, token
+from app.knowledge_bases import scheduler, storage, sync, token
 from app.knowledge_bases.models import KnowledgeBase
 from tests.knowledge_bases.fake_graph import LIBRARY_URL, FakeGraph, FakeTokens
 
@@ -62,7 +62,7 @@ def _statuses(client, admin, kb_id):
 
 
 def _local(kb_id, path):
-    return sync.local_path(kb_id, path)
+    return storage.local_path(kb_id, path)
 
 
 def _sync(client, admin, kb_id):
@@ -342,9 +342,9 @@ def test_the_creator_owns_it_and_a_viewer_can_only_look(client, login, fake):
 def test_deleting_removes_it_and_its_files(client, login, fake):
     admin = login("admin")
     kb = _create(client, admin, fake, ("+", "/Policies"))
-    assert sync.local_root(kb["id"]).exists()
+    assert storage.local_root(kb["id"]).exists()
     assert client.delete(f"/api/knowledge-bases/{kb['id']}", headers=admin).status_code == 204
-    assert not sync.local_root(kb["id"]).exists()
+    assert not storage.local_root(kb["id"]).exists()
     assert client.get(f"/api/knowledge-bases/{kb['id']}", headers=admin).status_code == 404
     assert client.get("/api/knowledge-bases", headers=admin).json()["items"] == []
 
@@ -376,7 +376,7 @@ def test_knowledge_bases_and_syncs_have_uuid7_ids(client, login, fake):
     for value in (kb["id"], run["id"]):
         assert uuid.UUID(value).version == 7
     assert isinstance(kb["node_id"], int)  # its access node keeps a plain id
-    assert sync.local_root(uuid.UUID(kb["id"])).name == kb["id"]  # files live under the UUID
+    assert storage.local_root(uuid.UUID(kb["id"])).name == kb["id"]  # files live under the UUID
     assert _local(kb["id"], "/Policies/Credit.pdf").exists()
     assert client.get(f"/api/knowledge-bases/{kb['id']}/runs/{run['id']}", headers=admin).status_code == 200
     for malformed in ("123", "not-a-uuid"):  # not a UUID at all: a bad request
@@ -385,7 +385,7 @@ def test_knowledge_bases_and_syncs_have_uuid7_ids(client, login, fake):
 
 
 def test_local_paths_cannot_escape_the_knowledge_base(tmp_path):
-    assert sync.local_path(7, "/../../etc/passwd") == sync.local_root(7) / "etc" / "passwd"
+    assert storage.local_path(7, "/../../etc/passwd") == storage.local_root(7) / "etc" / "passwd"
 
 
 # --------------------------------------------------------------------------- daily schedule

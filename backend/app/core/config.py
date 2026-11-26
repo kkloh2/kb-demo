@@ -61,7 +61,16 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
 
     # Knowledge bases: SharePoint document libraries synced into local storage through Microsoft Graph.
+    # Where synced files are kept (app/knowledge_bases/storage.py): "local" (knowledge_base_dir, the
+    # default), or shared storage "s3" / "hdfs" at knowledge_base_storage_url (placeholders for now).
+    knowledge_base_storage: Literal["local", "s3", "hdfs"] = "local"
     knowledge_base_dir: Path = BACKEND_DIR / "data" / "knowledge-bases"
+    knowledge_base_storage_url: str = ""  # s3://bucket/prefix  or  hdfs://namenode:8020/path
+    s3_endpoint_url: str = ""  # only for S3-compatible stores (MinIO…); empty = AWS
+    s3_region: str = ""
+    hdfs_user: str = ""
+    # Downloads land here first, then go to the store (keep it on fast local disk).
+    knowledge_base_staging_dir: Path = BACKEND_DIR / "data" / "staging"
     graph_base_url: str = "https://graph.microsoft.com/v1.0"
     # The bearer token for Graph (a service account's). Data Hub asks for it before every sync and
     # again after a 401, and never stores it. Either a file that something else keeps fresh (read on

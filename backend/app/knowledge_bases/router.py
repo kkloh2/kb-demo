@@ -19,10 +19,11 @@
 from typing import Annotated
 
 import mimetypes
+import urllib.parse
 import uuid
 
 from fastapi import APIRouter, Query, Response, status
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
 from app.auth.dependencies import CurrentUser
@@ -30,6 +31,7 @@ from app.core.config import get_settings
 from app.core.errors import NotFound
 from app.db.session import Db
 from app.knowledge_bases import service, source, sync
+from app.knowledge_bases.storage import StorageError, file_store
 from app.knowledge_bases.models import KbItem, KbSyncItem, KbSyncRun, KnowledgeBase
 from app.knowledge_bases.schemas import (
     EntryOut,
@@ -215,16 +217,27 @@ def list_items(kb_id: uuid.UUID, db: Db) -> list[ItemOut]:
             for i in service.items(db, kb_id)]
 
 
-@router.get("/{kb_id}/items/{item_id}/file", response_class=FileResponse, responses={**DENIED, **MISSING})
+@router.get("/{kb_id}/items/{item_id}/file", response_class=StreamingResponse, responses={**DENIED, **MISSING})
 @Can(P.KB_VIEW, at=KB)
-def item_file(kb_id: uuid.UUID, item_id: str, db: Db) -> FileResponse:
+def item_file(kb_id: uuid.UUID, item_id: str, db: Db) -> StreamingResponse:
+    """A synced file, streamed from wherever the store keeps it, to show inline."""
     service.require_kb(db, kb_id)
     item = db.scalar(select(KbItem).where(KbItem.kb_id == kb_id, KbItem.item_id == item_id, KbItem.kind == "FILE"))
-    path = sync.local_path(kb_id, item.path) if item is not None and item.has_local_copy else None
-    if path is None or not path.is_file():
+    if item is None or not item.has_local_copy:
         raise NotFound("That file has no synced copy.")
+    try:
+        body = file_store().open(kb_id, item.path)
+    except StorageError:
+        raise NotFound("That file has no synced copy.") from None
+
+    def chunks():
+        with body:
+            while chunk := body.read(1024 * 1024):
+                yield chunk
+
     media = mimetypes.guess_type(item.name)[0] or "application/octet-stream"
-    return FileResponse(path, media_type=media, filename=item.name, content_disposition_type="inline")
+    disposition = f"inline; filename*=utf-8''{urllib.parse.quote(item.name)}"
+    return StreamingResponse(chunks(), media_type=media, headers={"Content-Disposition": disposition})
 
 
 @router.get("/{kb_id}/runs", response_model=list[RunOut], responses={**DENIED, **MISSING})

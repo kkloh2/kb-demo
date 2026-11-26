@@ -18,15 +18,17 @@ Each file is compared with what was synced before by its cTag, which changes wit
     any other error             -> FAILED (the previous local copy is kept; tried again next sync)
     not seen any more           -> DELETED (local copy removed), unless its folder couldn't be read
 
+Files are kept by the configured store (storage.py: local folder today; S3 or HDFS later). Each
+download lands in a local staging file, then goes to the store. If the store can't work, the
+sync ends FAILED with its message.
+
 Work is committed file by file, so a long sync never holds the database's write lock for long.
 """
 
 import logging
-import shutil
 import threading
 import uuid
 from datetime import UTC, datetime, time, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -47,6 +49,7 @@ from app.knowledge_bases.models import (
     KnowledgeBase,
     Schedule,
 )
+from app.knowledge_bases.storage import StorageError, file_store, staging_file
 from app.knowledge_bases.token import TokenUnavailable
 from app.users.models import HierarchyNode
 
@@ -77,16 +80,6 @@ def next_sync(kb: KnowledgeBase, after=None):
             if due > now:
                 return due.astimezone(UTC)
     return None
-
-
-def local_root(kb_id: uuid.UUID) -> Path:
-    return get_settings().knowledge_base_dir / str(kb_id)
-
-
-def local_path(kb_id: uuid.UUID, path: str) -> Path:
-    """Where an item of the library lives on disk. Path parts that could escape are dropped."""
-    parts = [p for p in path.split("/") if p not in ("", ".", "..")]
-    return local_root(kb_id).joinpath(*parts)
 
 
 def start(kb_id: uuid.UUID, trigger: str, by_id: int | None, graph: Graph | None = None) -> None:
@@ -124,6 +117,7 @@ class _Sync:
         self.unreadable: list[str] = []  # folder paths that couldn't be listed: nothing below is deleted
         self.folder_problems: list[str] = []  # folders that failed or were blocked (not in the report)
         self.limit = kb.max_file_mb * 1024 * 1024
+        self.store = file_store()
 
     # ------------------------------------------------------------------ crawl
 
@@ -157,7 +151,6 @@ class _Sync:
     def folder(self, e: Entry, path: str) -> None:
         self.seen.add(e.item_id)
         prev = self.items.get(e.item_id)
-        local_path(self.kb.id, path).mkdir(parents=True, exist_ok=True)
         if prev is not None and prev.status not in ("DELETED",) and prev.path == path:
             status = "UNMODIFIED"
         else:
@@ -170,22 +163,26 @@ class _Sync:
         had_copy = prev is not None and prev.has_local_copy
         if e.size is not None and e.size > self.limit:
             if had_copy:
-                local_path(self.kb.id, prev.path).unlink(missing_ok=True)
+                self.store.delete(self.kb.id, prev.path)
             self.record(e, path, "SKIPPED", f"Larger than the {self.kb.max_file_mb} MB limit.", has_copy=False)
             return
         unchanged = had_copy and prev.version_tag == e.version_tag and prev.path == path
-        if unchanged and local_path(self.kb.id, path).exists():
+        if unchanged and self.store.exists(self.kb.id, path):
             self.record(e, path, "UNMODIFIED", None, has_copy=True)
             return
-        dest = local_path(self.kb.id, path)
+        staged = staging_file(self.kb.id)  # download here first, then hand it to the store
         try:
-            size = self.graph.download(self.kb.drive_id, e.item_id, dest)
-        except GraphError as err:
-            status = "BLOCKED" if err.status in (401, 403) else "FAILED"
-            self.record(e, path, status, err.message, has_copy=had_copy and status == "FAILED", keep_tag=True)
-            return
+            try:
+                size = self.graph.download(self.kb.drive_id, e.item_id, staged)
+            except GraphError as err:
+                status = "BLOCKED" if err.status in (401, 403) else "FAILED"
+                self.record(e, path, status, err.message, has_copy=had_copy and status == "FAILED", keep_tag=True)
+                return
+            self.store.put(self.kb.id, path, staged)  # StorageError ends the whole sync (see run)
+        finally:
+            staged.unlink(missing_ok=True)
         if had_copy and prev.path != path:
-            local_path(self.kb.id, prev.path).unlink(missing_ok=True)
+            self.store.delete(self.kb.id, prev.path)
         self.record(e, path, "MODIFIED" if had_copy else "ADDED", None, has_copy=True, size=size)
 
     # ------------------------------------------------------------------ bookkeeping
@@ -234,7 +231,7 @@ class _Sync:
                 continue  # its folder couldn't be read this time: don't assume it's gone
             if item.kind == "FILE":
                 if item.has_local_copy:
-                    local_path(self.kb.id, item.path).unlink(missing_ok=True)
+                    self.store.delete(self.kb.id, item.path)
                 if item.status != "DELETED":  # rows kept as Deleted by older versions go quietly
                     self.report(item, "DELETED", None)
             else:
@@ -243,9 +240,7 @@ class _Sync:
             del self.items[item.item_id]
         self.db.commit()
         for path in sorted(gone_folders, key=lambda p: -len(p)):
-            folder = local_path(self.kb.id, path)
-            if folder.is_dir() and not any(folder.iterdir()):
-                folder.rmdir()
+            self.store.prune(self.kb.id, path)
 
 
 def run(kb_id: uuid.UUID, trigger: str, by_id: int | None, graph: Graph | None = None) -> uuid.UUID:
@@ -262,7 +257,6 @@ def run(kb_id: uuid.UUID, trigger: str, by_id: int | None, graph: Graph | None =
 
         try:
             sync = _Sync(db, kb, run_row, graph or source.client())
-            local_root(kb_id).mkdir(parents=True, exist_ok=True)
             sync.walk(kb.root_item_id, "", None)
             sync.remove_unseen()
             problems = run_row.failed + run_row.blocked + len(sync.folder_problems)
@@ -273,7 +267,7 @@ def run(kb_id: uuid.UUID, trigger: str, by_id: int | None, graph: Graph | None =
                                  + ". The files in them were left as they were.")
             run_row.status = "PARTIAL" if problems else "SUCCEEDED"
             kb.sync_status = KbStatus.PARTIAL if problems else KbStatus.READY
-        except (GraphError, TokenUnavailable) as err:
+        except (GraphError, TokenUnavailable, StorageError) as err:
             db.rollback()
             run_row = db.get(KbSyncRun, run_row.id)
             kb = db.get(KnowledgeBase, kb_id)
@@ -291,5 +285,9 @@ def run(kb_id: uuid.UUID, trigger: str, by_id: int | None, graph: Graph | None =
         return run_row.id
 
 
-def remove_local_copy(kb_id: uuid.UUID) -> None:
-    shutil.rmtree(local_root(kb_id), ignore_errors=True)
+def remove_files(kb_id: uuid.UUID) -> None:
+    """Remove everything stored for a deleted knowledge base (wherever the store keeps it)."""
+    try:
+        file_store().delete_all(kb_id)
+    except StorageError:
+        log.exception("Knowledge base %s: couldn't remove its stored files", kb_id)

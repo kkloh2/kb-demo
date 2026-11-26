@@ -6,7 +6,7 @@ import shutil
 import pytest
 
 from app.core.config import get_settings
-from app.knowledge_bases import sync
+from app.knowledge_bases import storage
 
 LINK = "https://test"
 
@@ -61,8 +61,8 @@ def test_sync_copies_the_selection_and_follows_changes(client, login, mock_dir):
              {"item_id": archive["item_id"], "kind": "FOLDER", "mode": "EXCLUDE", "path": "/Policies/Archive"}]
     kb = client.post("/api/knowledge-bases", headers=admin, json={"name": "Risk", "library_url": LINK, "scope": scope}).json()
     assert kb["files"] == {"ADDED": 1}
-    assert sync.local_path(kb["id"], "/Policies/Credit.pdf").read_bytes() == b"credit"
-    assert not sync.local_path(kb["id"], "/Policies/Archive/Old.pdf").exists()
+    assert storage.local_path(kb["id"], "/Policies/Credit.pdf").read_bytes() == b"credit"
+    assert not storage.local_path(kb["id"], "/Policies/Archive/Old.pdf").exists()
 
     (mock_dir / "Policies" / "Credit.pdf").write_bytes(b"credit, longer v2")
     (mock_dir / "Policies" / "Market.pdf").write_bytes(b"market")
@@ -77,7 +77,7 @@ def test_sync_copies_the_selection_and_follows_changes(client, login, mock_dir):
     items = {i["path"]: i["status"] for i in client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json()}
     assert items["/Policies/Market 2026.pdf"] == "MODIFIED" and "/Policies/Market.pdf" not in items
     assert "/Policies/Credit.pdf" not in items and run["deleted"] == 1  # gone from SharePoint, gone from kb_item
-    assert sync.local_path(kb["id"], "/Policies/Market 2026.pdf").read_bytes() == b"market"
+    assert storage.local_path(kb["id"], "/Policies/Market 2026.pdf").read_bytes() == b"market"
 
 
 def test_a_missing_mock_folder_fails_the_sync_cleanly(client, login, mock_dir):

@@ -188,7 +188,7 @@ def delete(db: Session, by: User, kb_id: uuid.UUID) -> None:
     audit.record(db, "kb.deleted", actor_id=by.id, system_code=node.system_code, node_id=node.id,
                  target_type="knowledge_base", target_id=str(kb.id), node_name=node.name)
     db.commit()
-    sync.remove_local_copy(kb_id)
+    sync.remove_files(kb_id)
 
 
 def visible(db: Session, user: User) -> list[tuple[KnowledgeBase, HierarchyNode, frozenset[str]]]:

@@ -8,6 +8,7 @@ DIRECTORY_FILE = _tmp / "ldap-directory.yaml"
 os.environ["DATAHUB_DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
 os.environ["DATAHUB_ENVIRONMENT"] = "test"
 os.environ["DATAHUB_KNOWLEDGE_BASE_DIR"] = str(_tmp / "knowledge-bases")
+os.environ["DATAHUB_KNOWLEDGE_BASE_STAGING_DIR"] = str(_tmp / "staging")
 os.environ["DATAHUB_KNOWLEDGE_BASE_SCHEDULER"] = "false"
 os.environ["DATAHUB_KNOWLEDGE_BASE_SYNC_INLINE"] = "true"
 os.environ["DATAHUB_LDAP_DIRECTORY_FILE"] = str(DIRECTORY_FILE)

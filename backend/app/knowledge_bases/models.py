@@ -1,5 +1,6 @@
 """Knowledge bases: SharePoint document libraries whose selected folders and files are synced into
-local storage (settings.knowledge_base_dir / <knowledge base id> / <path in the library>).
+the configured file store (storage.py: a local folder today, S3 or HDFS later), at
+<root> / <knowledge base id> / <path in the library>.
 
 Knowledge bases and their syncs have UUIDv7 ids (what the API and links use). Each knowledge base
 also has its own KNOWLEDGE_BASE node in app.users (node_id), which holds its name and its grants.
