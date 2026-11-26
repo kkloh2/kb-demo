@@ -72,11 +72,14 @@ class Settings(BaseSettings):
     # Downloads land here first, then go to the store (keep it on fast local disk).
     knowledge_base_staging_dir: Path = BACKEND_DIR / "data" / "staging"
     graph_base_url: str = "https://graph.microsoft.com/v1.0"
-    # The bearer token for Graph (a service account's). Data Hub asks for it before every sync and
-    # again after a 401, and never stores it. Either a file that something else keeps fresh (read on
-    # every request) or the token itself; see app/knowledge_bases/token.py to plug in another source.
+    # The bearer token for Graph (a service account's). Data Hub reads it before every sync and again
+    # after a 401, and never stores it in the database. Either a file or the token itself; see
+    # app/knowledge_bases/token.py. The file is either the token on a line, or an MSAL token cache
+    # (JSON: Account, AccessToken, RefreshToken, AppMetadata), whose Graph access token is used
+    # until it expires (no renewal for now: replace the file then).
     sharepoint_token_file: Path | None = None
     sharepoint_token: str = ""
+    sharepoint_account: str = ""  # which account in an MSAL cache (its username); empty = the only one
     # Development without SharePoint: a local folder stands in for every document library. Any
     # valid link then resolves to it, and syncs copy from it; no Graph call and no token is needed.
     sharepoint_mock_dir: Path | None = None
