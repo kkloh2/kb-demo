@@ -39,7 +39,7 @@ interface SchedulesProps {
   syncing: boolean;
   runs: Run[] | null;
   error: string | null;
-  onReport: (runId: number) => void;
+  onReport: (runId: string) => void;
   onSaved: (kb: Kb) => void;
   onSessionEnded: (m: string) => void;
 }
@@ -115,7 +115,7 @@ const FRAMES = [
   { value: "", label: "All time" },
 ];
 
-function ActivityPanel({ runs, error, onReport }: { runs: Run[] | null; error: string | null; onReport: (id: number) => void }) {
+function ActivityPanel({ runs, error, onReport }: { runs: Run[] | null; error: string | null; onReport: (id: string) => void }) {
   const [frame, setFrame] = useState("90");
   const [status, setStatus] = useState("");
 
@@ -236,8 +236,8 @@ interface ReportsProps {
   kb: Kb;
   runs: Run[] | null;
   error: string | null;
-  runId: number | null;
-  onPick: (runId: number) => void;
+  runId: string | null;
+  onPick: (runId: string) => void;
   onSessionEnded: (m: string) => void;
 }
 
@@ -280,7 +280,7 @@ export function ReportsTab({ token, kb, runs, error, runId, onPick, onSessionEnd
         <div className="toolbar">
           <label className="filter filter--wide">
             <span className="visually-hidden">Sync</span>
-            <Select value={run.id} onChange={(e) => onPick(Number(e.target.value))}>
+            <Select value={run.id} onChange={(e) => onPick(e.target.value)}>
               {runs.map((r) => (
                 <option key={r.id} value={r.id}>
                   {runLabel(r)}

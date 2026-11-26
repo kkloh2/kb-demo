@@ -52,11 +52,16 @@ class Root:
 
 @dataclass(frozen=True)
 class Param:
-    """The node whose id is in the endpoint parameter with this name."""
+    """The node named by the endpoint parameter with this name: its node id, or, with `to_node`,
+    something else that leads to a node (e.g. a knowledge base's UUID -> its node).
+    to_node raises NotFound (-> 404) when there's no such thing."""
 
     name: str
+    to_node: Callable[[Session, Any], int] | None = None
 
     def node_id(self, db: Session, arguments: Mapping[str, Any]) -> int:
+        if self.to_node is not None:
+            return self.to_node(db, arguments[self.name])
         return access.require_node(db, int(arguments[self.name])).id  # NotFound -> 404
 
 

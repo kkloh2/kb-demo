@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -70,7 +71,8 @@ class KbPatch(BaseModel):
 
 
 class KbOut(BaseModel):
-    id: int
+    id: uuid.UUID
+    node_id: int = Field(description="Its access node, for /api/nodes/{node_id}/grants")
     name: str
     description: str
     library_url: str
@@ -125,7 +127,7 @@ class ItemOut(BaseModel):
 
 
 class RunOut(BaseModel):
-    id: int
+    id: uuid.UUID
     trigger: str
     started_by: str | None
     started_at: datetime

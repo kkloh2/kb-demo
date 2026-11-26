@@ -19,6 +19,7 @@
 from typing import Annotated
 
 import mimetypes
+import uuid
 
 from fastapi import APIRouter, Query, Response, status
 from fastapi.responses import FileResponse
@@ -54,7 +55,7 @@ from app.users.models import HierarchyNode, User
 
 router = APIRouter(prefix="/knowledge-bases", tags=["knowledge bases"])
 ROOT = Root(SystemCode.KNOWLEDGE_BASES)
-KB = Param("kb_id")
+KB = Param("kb_id", to_node=service.node_of)  # the knowledge base's UUID -> its access node
 DENIED = {403: {"description": "Caller lacks the permission"}}
 MISSING = {404: {"description": "No such knowledge base"}}
 
@@ -66,19 +67,19 @@ def _lan(db, user_id: int | None) -> str | None:
 
 def _kb_fields(db, kb: KnowledgeBase, node: HierarchyNode, perms, files: dict[str, int], changed=None) -> dict:
     return dict(
-        id=node.id, name=node.name, description=kb.description, library_url=kb.library_url,
+        id=kb.id, node_id=node.id, name=node.name, description=kb.description, library_url=kb.library_url,
         library_name=kb.library_name, site_name=kb.site_name, sync_schedule=kb.sync_schedule,
         sync_time=kb.sync_time, sync_days=[int(d) for d in kb.sync_days.split(",") if d],
         timezone=get_settings().knowledge_base_timezone,
-        max_file_mb=kb.max_file_mb, sync_status=kb.sync_status, running=sync.is_running(node.id),
+        max_file_mb=kb.max_file_mb, sync_status=kb.sync_status, running=sync.is_running(kb.id),
         last_sync_at=kb.last_sync_at, last_changed_at=changed, next_sync_at=kb.next_sync_at, created_by=_lan(db, kb.created_by_id),
         created_at=kb.created_at, updated_by=_lan(db, kb.updated_by_id), updated_at=kb.updated_at, files=files, permissions=sorted(perms),
     )
 
 
-def _detail(db, kb_id: int, me: User) -> KbDetailOut:
+def _detail(db, kb_id: uuid.UUID, me: User) -> KbDetailOut:
     kb, node = service.require_kb(db, kb_id)
-    perms = access.permissions_at(db, me, kb_id)
+    perms = access.permissions_at(db, me, node.id)
     return KbDetailOut(
         **_kb_fields(db, kb, node, perms, service.counts(db, [kb_id])[kb_id], service.last_changed(db, [kb_id]).get(kb_id)),
         drive_id=kb.drive_id, root_item_id=kb.root_item_id,
@@ -110,7 +111,7 @@ def _run_out(db, r: KbSyncRun) -> dict:
 def list_kbs(db: Db, p: CurrentUser) -> KbListOut:
     me = users.actor(db, p.lan_id)
     rows = service.visible(db, me)
-    ids = [node.id for _, node, _ in rows]
+    ids = [kb.id for kb, _, _ in rows]
     files = service.counts(db, ids)
     changed = service.last_changed(db, ids)
     root = access.root_node(db, SystemCode.KNOWLEDGE_BASES)
@@ -118,7 +119,7 @@ def list_kbs(db: Db, p: CurrentUser) -> KbListOut:
         can_create=access.can(db, me, P.KB_CREATE, root.id),
         mock=source.is_mock(),
         timezone=get_settings().knowledge_base_timezone,
-        items=[KbOut(**_kb_fields(db, kb, node, perms, files[node.id], changed.get(node.id))) for kb, node, perms in rows],
+        items=[KbOut(**_kb_fields(db, kb, node, perms, files[kb.id], changed.get(kb.id))) for kb, node, perms in rows],
     )
 
 
@@ -151,10 +152,10 @@ def create_kb(body: KbIn, db: Db, p: CurrentUser, response: Response) -> KbDetai
     kb = service.create(db, me, name=body.name, description=body.description, library_url=body.library_url,
                         schedule=body.sync_schedule, max_file_mb=body.max_file_mb, scope=_scope(body.scope),
                         sync_time=body.sync_time, sync_days=body.sync_days)
-    sync.start(kb.node_id, "CREATE", me.id)
-    response.headers["Location"] = f"/api/knowledge-bases/{kb.node_id}"
+    sync.start(kb.id, "CREATE", me.id)
+    response.headers["Location"] = f"/api/knowledge-bases/{kb.id}"
     db.expire_all()
-    return _detail(db, kb.node_id, me)
+    return _detail(db, kb.id, me)
 
 
 # --------------------------------------------------------------------------- one knowledge base
@@ -162,20 +163,20 @@ def create_kb(body: KbIn, db: Db, p: CurrentUser, response: Response) -> KbDetai
 
 @router.get("/{kb_id}", response_model=KbDetailOut, responses={**DENIED, **MISSING})
 @Can(P.KB_VIEW, at=KB)
-def get_kb(kb_id: int, db: Db, p: CurrentUser) -> KbDetailOut:
+def get_kb(kb_id: uuid.UUID, db: Db, p: CurrentUser) -> KbDetailOut:
     return _detail(db, kb_id, users.actor(db, p.lan_id))
 
 
 @router.get("/{kb_id}/browse", response_model=list[EntryOut], responses={**DENIED, **MISSING})
 @Can(P.KB_MANAGE, at=KB)
-def browse_kb(kb_id: int, db: Db, item_id: str | None = None) -> list[EntryOut]:
+def browse_kb(kb_id: uuid.UUID, db: Db, item_id: str | None = None) -> list[EntryOut]:
     kb, _ = service.require_kb(db, kb_id)
     return _entries(service.browse(kb.drive_id, item_id or kb.root_item_id))
 
 
 @router.patch("/{kb_id}", response_model=KbDetailOut, responses={**DENIED, **MISSING})
 @Can(P.KB_MANAGE, at=KB)
-def update_kb(kb_id: int, body: KbPatch, db: Db, p: CurrentUser) -> KbDetailOut:
+def update_kb(kb_id: uuid.UUID, body: KbPatch, db: Db, p: CurrentUser) -> KbDetailOut:
     me = users.actor(db, p.lan_id)
     _, resync = service.update(db, me, kb_id, name=body.name, description=body.description,
                                schedule=body.sync_schedule, max_file_mb=body.max_file_mb,
@@ -189,7 +190,7 @@ def update_kb(kb_id: int, body: KbPatch, db: Db, p: CurrentUser) -> KbDetailOut:
 
 @router.delete("/{kb_id}", status_code=status.HTTP_204_NO_CONTENT, responses={**DENIED, **MISSING})
 @Can(P.KB_MANAGE, at=KB)
-def delete_kb(kb_id: int, db: Db, p: CurrentUser) -> Response:
+def delete_kb(kb_id: uuid.UUID, db: Db, p: CurrentUser) -> Response:
     service.delete(db, users.actor(db, p.lan_id), kb_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -197,7 +198,7 @@ def delete_kb(kb_id: int, db: Db, p: CurrentUser) -> Response:
 @router.post("/{kb_id}/sync", status_code=status.HTTP_202_ACCEPTED, response_model=KbDetailOut,
              responses={**DENIED, **MISSING, 409: {"description": "Already syncing"}})
 @Can(P.KB_MANAGE, at=KB)
-def sync_now(kb_id: int, db: Db, p: CurrentUser) -> KbDetailOut:
+def sync_now(kb_id: uuid.UUID, db: Db, p: CurrentUser) -> KbDetailOut:
     me = users.actor(db, p.lan_id)
     service.require_kb(db, kb_id)
     sync.start(kb_id, "MANUAL", me.id)
@@ -207,7 +208,7 @@ def sync_now(kb_id: int, db: Db, p: CurrentUser) -> KbDetailOut:
 
 @router.get("/{kb_id}/items", response_model=list[ItemOut], responses={**DENIED, **MISSING})
 @Can(P.KB_VIEW, at=KB)
-def list_items(kb_id: int, db: Db) -> list[ItemOut]:
+def list_items(kb_id: uuid.UUID, db: Db) -> list[ItemOut]:
     service.require_kb(db, kb_id)
     return [ItemOut(item_id=i.item_id, kind=i.kind, name=i.name, path=i.path, size=i.size, modified_at=i.modified_at,
                     status=i.status, error=i.error, synced_at=i.synced_at, has_local_copy=i.has_local_copy)
@@ -216,7 +217,7 @@ def list_items(kb_id: int, db: Db) -> list[ItemOut]:
 
 @router.get("/{kb_id}/items/{item_id}/file", response_class=FileResponse, responses={**DENIED, **MISSING})
 @Can(P.KB_VIEW, at=KB)
-def item_file(kb_id: int, item_id: str, db: Db) -> FileResponse:
+def item_file(kb_id: uuid.UUID, item_id: str, db: Db) -> FileResponse:
     service.require_kb(db, kb_id)
     item = db.scalar(select(KbItem).where(KbItem.kb_id == kb_id, KbItem.item_id == item_id, KbItem.kind == "FILE"))
     path = sync.local_path(kb_id, item.path) if item is not None and item.has_local_copy else None
@@ -228,14 +229,14 @@ def item_file(kb_id: int, item_id: str, db: Db) -> FileResponse:
 
 @router.get("/{kb_id}/runs", response_model=list[RunOut], responses={**DENIED, **MISSING})
 @Can(P.KB_VIEW, at=KB)
-def list_runs(kb_id: int, db: Db) -> list[RunOut]:
+def list_runs(kb_id: uuid.UUID, db: Db) -> list[RunOut]:
     service.require_kb(db, kb_id)
     return [RunOut(**_run_out(db, r)) for r in service.runs(db, kb_id)]
 
 
 @router.get("/{kb_id}/runs/{run_id}", response_model=RunDetailOut, responses={**DENIED, **MISSING})
 @Can(P.KB_VIEW, at=KB)
-def get_run(kb_id: int, run_id: int, db: Db) -> RunDetailOut:
+def get_run(kb_id: uuid.UUID, run_id: uuid.UUID, db: Db) -> RunDetailOut:
     r = db.get(KbSyncRun, run_id)
     if r is None or r.kb_id != kb_id:
         raise NotFound(f"No sync {run_id} for this knowledge base.")

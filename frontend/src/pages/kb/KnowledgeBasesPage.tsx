@@ -10,7 +10,7 @@ import { KbCreate } from "./KbCreate";
 import { KbDetail } from "./KbDetail";
 import { KbList } from "./KbList";
 
-type View = { name: "list" } | { name: "detail"; id: number };
+type View = { name: "list" } | { name: "detail"; id: string };
 
 const POLL_MS = 3000;
 
@@ -33,7 +33,7 @@ export function KnowledgeBasesPage({ token, onSessionEnded }: ModulePageProps) {
 
   const loadList = useCallback(() => listKbs(token).then((l) => { setList(l); setError(null); }).catch(fail), [token, fail]);
   const loadDetail = useCallback(
-    (id: number) =>
+    (id: string) =>
       getKb(token, id)
         .then((k) => { setDetail(k); setError(null); })
         .catch((err) => {
@@ -64,7 +64,7 @@ export function KnowledgeBasesPage({ token, onSessionEnded }: ModulePageProps) {
     return () => clearInterval(t);
   }, [busy, view, loadList, loadDetail]);
 
-  function open(id: number) {
+  function open(id: string) {
     setNotice(null);
     setDetail((d) => (d?.id === id ? d : null));
     setView({ name: "detail", id });

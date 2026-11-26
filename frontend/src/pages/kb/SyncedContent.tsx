@@ -153,7 +153,7 @@ export function SyncedContentTab({ token, kb, onSessionEnded }: { token: string;
 
 /** The file in the side sheet: fetched with the session's token, shown by the browser's own viewer. */
 function FileViewer({ token, kbId, item, onClose, onSessionEnded }: {
-  token: string; kbId: number; item: Item; onClose: () => void; onSessionEnded: (m: string) => void;
+  token: string; kbId: string; item: Item; onClose: () => void; onSessionEnded: (m: string) => void;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

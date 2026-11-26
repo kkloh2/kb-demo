@@ -3,6 +3,7 @@ Started and stopped with the app (app.main), when settings.knowledge_base_schedu
 
 import logging
 import threading
+import uuid
 
 from sqlalchemy import select
 
@@ -18,17 +19,17 @@ _stop = threading.Event()
 _thread: threading.Thread | None = None
 
 
-def due_now() -> list[int]:
+def due_now() -> list[uuid.UUID]:
     with new_session() as db:
         return list(db.scalars(
-            select(KnowledgeBase.node_id)
+            select(KnowledgeBase.id)
             .join(HierarchyNode, HierarchyNode.id == KnowledgeBase.node_id)
             .where(HierarchyNode.deleted_at.is_(None), KnowledgeBase.sync_schedule != Schedule.MANUAL,
                    KnowledgeBase.next_sync_at.is_not(None), KnowledgeBase.next_sync_at <= utcnow())
         ))
 
 
-def tick() -> list[int]:
+def tick() -> list[uuid.UUID]:
     """Start every due sync that isn't already running. Returns the ones started."""
     started = []
     for kb_id in due_now():

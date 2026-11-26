@@ -24,6 +24,7 @@ Work is committed file by file, so a long sync never holds the database's write 
 import logging
 import shutil
 import threading
+import uuid
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -55,7 +56,7 @@ _running: set[int] = set()
 _lock = threading.Lock()
 
 
-def is_running(kb_id: int) -> bool:
+def is_running(kb_id: uuid.UUID) -> bool:
     with _lock:
         return kb_id in _running
 
@@ -78,17 +79,17 @@ def next_sync(kb: KnowledgeBase, after=None):
     return None
 
 
-def local_root(kb_id: int) -> Path:
+def local_root(kb_id: uuid.UUID) -> Path:
     return get_settings().knowledge_base_dir / str(kb_id)
 
 
-def local_path(kb_id: int, path: str) -> Path:
+def local_path(kb_id: uuid.UUID, path: str) -> Path:
     """Where an item of the library lives on disk. Path parts that could escape are dropped."""
     parts = [p for p in path.split("/") if p not in ("", ".", "..")]
     return local_root(kb_id).joinpath(*parts)
 
 
-def start(kb_id: int, trigger: str, by_id: int | None, graph: Graph | None = None) -> None:
+def start(kb_id: uuid.UUID, trigger: str, by_id: int | None, graph: Graph | None = None) -> None:
     with _lock:
         if kb_id in _running:
             raise Conflict("A sync is already running for this knowledge base.")
@@ -115,10 +116,10 @@ class _Sync:
         # The selection is looked up on every sync, entries for missing items included: an item
         # matches its entry by SharePoint id, or else by the entry's path (deleted and uploaded
         # again gets a new id), so whatever was picked is synced whenever it's there.
-        self.scopes = {s.item_id: s for s in db.scalars(select(KbScope).where(KbScope.kb_id == kb.node_id))}
+        self.scopes = {s.item_id: s for s in db.scalars(select(KbScope).where(KbScope.kb_id == kb.id))}
         self.by_path = {(s.path, s.kind): s for s in self.scopes.values()}
         self.include_paths = [s.path for s in self.scopes.values() if s.mode == "INCLUDE"]
-        self.items = {i.item_id: i for i in db.scalars(select(KbItem).where(KbItem.kb_id == kb.node_id))}
+        self.items = {i.item_id: i for i in db.scalars(select(KbItem).where(KbItem.kb_id == kb.id))}
         self.seen: set[str] = set()
         self.unreadable: list[str] = []  # folder paths that couldn't be listed: nothing below is deleted
         self.folder_problems: list[str] = []  # folders that failed or were blocked (not in the report)
@@ -156,7 +157,7 @@ class _Sync:
     def folder(self, e: Entry, path: str) -> None:
         self.seen.add(e.item_id)
         prev = self.items.get(e.item_id)
-        local_path(self.kb.node_id, path).mkdir(parents=True, exist_ok=True)
+        local_path(self.kb.id, path).mkdir(parents=True, exist_ok=True)
         if prev is not None and prev.status not in ("DELETED",) and prev.path == path:
             status = "UNMODIFIED"
         else:
@@ -169,14 +170,14 @@ class _Sync:
         had_copy = prev is not None and prev.has_local_copy
         if e.size is not None and e.size > self.limit:
             if had_copy:
-                local_path(self.kb.node_id, prev.path).unlink(missing_ok=True)
+                local_path(self.kb.id, prev.path).unlink(missing_ok=True)
             self.record(e, path, "SKIPPED", f"Larger than the {self.kb.max_file_mb} MB limit.", has_copy=False)
             return
         unchanged = had_copy and prev.version_tag == e.version_tag and prev.path == path
-        if unchanged and local_path(self.kb.node_id, path).exists():
+        if unchanged and local_path(self.kb.id, path).exists():
             self.record(e, path, "UNMODIFIED", None, has_copy=True)
             return
-        dest = local_path(self.kb.node_id, path)
+        dest = local_path(self.kb.id, path)
         try:
             size = self.graph.download(self.kb.drive_id, e.item_id, dest)
         except GraphError as err:
@@ -184,7 +185,7 @@ class _Sync:
             self.record(e, path, status, err.message, has_copy=had_copy and status == "FAILED", keep_tag=True)
             return
         if had_copy and prev.path != path:
-            local_path(self.kb.node_id, prev.path).unlink(missing_ok=True)
+            local_path(self.kb.id, prev.path).unlink(missing_ok=True)
         self.record(e, path, "MODIFIED" if had_copy else "ADDED", None, has_copy=True, size=size)
 
     # ------------------------------------------------------------------ bookkeeping
@@ -193,7 +194,7 @@ class _Sync:
                size: int | None = None, keep_tag: bool = False) -> None:
         item = self.items.get(e.item_id)
         if item is None:
-            item = KbItem(kb_id=self.kb.node_id, item_id=e.item_id, kind="FOLDER" if e.is_folder else "FILE",
+            item = KbItem(kb_id=self.kb.id, item_id=e.item_id, kind="FOLDER" if e.is_folder else "FILE",
                           name=e.name, path=path, status=status, has_local_copy=False)
             self.db.add(item)
             self.items[e.item_id] = item
@@ -233,7 +234,7 @@ class _Sync:
                 continue  # its folder couldn't be read this time: don't assume it's gone
             if item.kind == "FILE":
                 if item.has_local_copy:
-                    local_path(self.kb.node_id, item.path).unlink(missing_ok=True)
+                    local_path(self.kb.id, item.path).unlink(missing_ok=True)
                 if item.status != "DELETED":  # rows kept as Deleted by older versions go quietly
                     self.report(item, "DELETED", None)
             else:
@@ -242,16 +243,16 @@ class _Sync:
             del self.items[item.item_id]
         self.db.commit()
         for path in sorted(gone_folders, key=lambda p: -len(p)):
-            folder = local_path(self.kb.node_id, path)
+            folder = local_path(self.kb.id, path)
             if folder.is_dir() and not any(folder.iterdir()):
                 folder.rmdir()
 
 
-def run(kb_id: int, trigger: str, by_id: int | None, graph: Graph | None = None) -> int:
+def run(kb_id: uuid.UUID, trigger: str, by_id: int | None, graph: Graph | None = None) -> uuid.UUID:
     """Run one sync. Returns the run's id."""
     with new_session() as db:
         kb = db.get(KnowledgeBase, kb_id)
-        node = db.get(HierarchyNode, kb_id)
+        node = db.get(HierarchyNode, kb.node_id) if kb is not None else None
         if kb is None or node is None or node.deleted_at is not None:
             raise Conflict("That knowledge base no longer exists.")
         run_row = KbSyncRun(kb_id=kb_id, trigger=trigger, started_by_id=by_id)
@@ -281,8 +282,8 @@ def run(kb_id: int, trigger: str, by_id: int | None, graph: Graph | None = None)
         run_row.finished_at = utcnow()
         kb.last_sync_at = run_row.finished_at
         kb.next_sync_at = next_sync(kb)
-        audit.record(db, "kb.synced", actor_id=by_id, system_code=node.system_code, node_id=kb_id,
-                     target_type="sync_run", target_id=run_row.id, node_name=node.name, trigger=trigger,
+        audit.record(db, "kb.synced", actor_id=by_id, system_code=node.system_code, node_id=node.id,
+                     target_type="sync_run", target_id=str(run_row.id), node_name=node.name, trigger=trigger,
                      status=run_row.status, added=run_row.added, modified=run_row.modified,
                      deleted=run_row.deleted, failed=run_row.failed, skipped=run_row.skipped,
                      blocked=run_row.blocked, error=run_row.error)
@@ -290,5 +291,5 @@ def run(kb_id: int, trigger: str, by_id: int | None, graph: Graph | None = None)
         return run_row.id
 
 
-def remove_local_copy(kb_id: int) -> None:
+def remove_local_copy(kb_id: uuid.UUID) -> None:
     shutil.rmtree(local_root(kb_id), ignore_errors=True)

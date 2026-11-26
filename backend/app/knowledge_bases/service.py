@@ -8,6 +8,7 @@ Each knowledge base is a KNOWLEDGE_BASE node under the system's root; its creato
 """
 
 import re
+import uuid
 from dataclasses import dataclass
 
 from sqlalchemy import func, select
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import service as audit
 from app.core.errors import Conflict, InvalidRequest, NotFound
-from app.db.base import utcnow
+from app.db.base import utcnow, uuid7
 from app.knowledge_bases import source, sync
 from app.knowledge_bases.graph import Graph, GraphError, Library, clean_library_url
 from app.knowledge_bases.models import KbItem, KbScope, KbStatus, KbSyncRun, KnowledgeBase, Schedule
@@ -78,9 +79,9 @@ def browse(drive_id: str, item_id: str, graph: Graph | None = None):
     return graph_call(lambda: (graph or source.client()).children(drive_id, item_id))
 
 
-def require_kb(db: Session, kb_id: int) -> tuple[KnowledgeBase, HierarchyNode]:
-    node = db.get(HierarchyNode, kb_id)
+def require_kb(db: Session, kb_id: uuid.UUID) -> tuple[KnowledgeBase, HierarchyNode]:
     kb = db.get(KnowledgeBase, kb_id)
+    node = db.get(HierarchyNode, kb.node_id) if kb is not None else None
     if node is None or kb is None or node.deleted_at is not None:
         raise NotFound(f"No knowledge base {kb_id}.")
     return kb, node
@@ -103,7 +104,7 @@ def _clean(name: str, schedule: str, max_file_mb: int, scope: list[ScopeEntry]) 
     return list(seen.values())
 
 
-def _set_scope(db: Session, kb_id: int, scope: list[ScopeEntry]) -> None:
+def _set_scope(db: Session, kb_id: uuid.UUID, scope: list[ScopeEntry]) -> None:
     for row in db.scalars(select(KbScope).where(KbScope.kb_id == kb_id)):
         db.delete(row)
     db.flush()
@@ -121,7 +122,7 @@ def create(db: Session, by: User, *, name: str, description: str, library_url: s
     db.add(node)
     db.flush()
     kb = KnowledgeBase(
-        node_id=node.id, description=description.strip(), library_url=clean_library_url(library_url),
+        id=uuid7(), node_id=node.id, description=description.strip(), library_url=clean_library_url(library_url),
         site_name=library.site_name, library_name=library.library_name, drive_id=library.drive_id,
         root_item_id=library.root_item_id, sync_schedule=schedule, max_file_mb=max_file_mb,
         sync_time=clean_time(sync_time), sync_days=clean_days(sync_days if sync_days is not None else list(range(7))),
@@ -130,16 +131,16 @@ def create(db: Session, by: User, *, name: str, description: str, library_url: s
     kb.created_at = kb.updated_at = utcnow()  # one moment: never "updated" before it was created
     db.add(kb)
     db.flush()
-    _set_scope(db, node.id, scope)
+    _set_scope(db, kb.id, scope)
     access.grant(db, by, node, access.Principal(user=by), "OWNER")
     audit.record(db, "kb.created", actor_id=by.id, system_code=node.system_code, node_id=node.id,
-                 target_type="knowledge_base", target_id=node.id, node_name=node.name,
+                 target_type="knowledge_base", target_id=str(kb.id), node_name=node.name,
                  library=kb.library_url, schedule=schedule, selected=len(scope))
     db.commit()
     return kb
 
 
-def update(db: Session, by: User, kb_id: int, *, name: str | None, description: str | None, schedule: str | None,
+def update(db: Session, by: User, kb_id: uuid.UUID, *, name: str | None, description: str | None, schedule: str | None,
            max_file_mb: int | None, scope: list[ScopeEntry] | None, sync_time: str | None = None,
            sync_days: list[int] | None = None) -> tuple[KnowledgeBase, bool]:
     """Change the settings. Returns the knowledge base and whether a sync should follow (the
@@ -173,19 +174,19 @@ def update(db: Session, by: User, kb_id: int, *, name: str | None, description: 
     if changed:
         kb.updated_at, kb.updated_by_id = utcnow(), by.id
         audit.record(db, "kb.updated", actor_id=by.id, system_code=node.system_code, node_id=node.id,
-                     target_type="knowledge_base", target_id=node.id, node_name=node.name, **changed)
+                     target_type="knowledge_base", target_id=str(kb.id), node_name=node.name, **changed)
     db.commit()
     return kb, resync
 
 
-def delete(db: Session, by: User, kb_id: int) -> None:
+def delete(db: Session, by: User, kb_id: uuid.UUID) -> None:
     """Delete the knowledge base and its local copies. The node is kept (soft-deleted) for the audit trail."""
     kb, node = require_kb(db, kb_id)
     if sync.is_running(kb_id):
         raise Conflict("A sync is running. Try again when it has finished.")
     node.deleted_at = utcnow()
     audit.record(db, "kb.deleted", actor_id=by.id, system_code=node.system_code, node_id=node.id,
-                 target_type="knowledge_base", target_id=node.id, node_name=node.name)
+                 target_type="knowledge_base", target_id=str(kb.id), node_name=node.name)
     db.commit()
     sync.remove_local_copy(kb_id)
 
@@ -201,7 +202,7 @@ def visible(db: Session, user: User) -> list[tuple[KnowledgeBase, HierarchyNode,
             if catalog.P.KB_VIEW in held.get(node.id, frozenset())]
 
 
-def counts(db: Session, kb_ids: list[int]) -> dict[int, dict[str, int]]:
+def counts(db: Session, kb_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, int]]:
     """Files per status, per knowledge base."""
     out: dict[int, dict[str, int]] = {k: {} for k in kb_ids}
     if kb_ids:
@@ -213,7 +214,7 @@ def counts(db: Session, kb_ids: list[int]) -> dict[int, dict[str, int]]:
     return out
 
 
-def last_changed(db: Session, kb_ids: list[int]) -> dict[int, object]:
+def last_changed(db: Session, kb_ids: list[uuid.UUID]) -> dict[uuid.UUID, object]:
     """When a sync last added, changed or removed a file, per knowledge base."""
     if not kb_ids:
         return {}
@@ -224,15 +225,25 @@ def last_changed(db: Session, kb_ids: list[int]) -> dict[int, object]:
     ).all())
 
 
-def items(db: Session, kb_id: int) -> list[KbItem]:
+def items(db: Session, kb_id: uuid.UUID) -> list[KbItem]:
     """The files as they are in SharePoint after the last sync (folders are the sync's own business)."""
     return list(db.scalars(select(KbItem).where(KbItem.kb_id == kb_id, KbItem.kind == "FILE").order_by(KbItem.path)))
 
 
-def scope_of(db: Session, kb_id: int) -> list[KbScope]:
+def scope_of(db: Session, kb_id: uuid.UUID) -> list[KbScope]:
     return list(db.scalars(select(KbScope).where(KbScope.kb_id == kb_id).order_by(KbScope.path)))
 
 
-def runs(db: Session, kb_id: int, limit: int = 100) -> list[KbSyncRun]:
+def runs(db: Session, kb_id: uuid.UUID, limit: int = 100) -> list[KbSyncRun]:
     return list(db.scalars(select(KbSyncRun).where(KbSyncRun.kb_id == kb_id)
                            .order_by(KbSyncRun.started_at.desc(), KbSyncRun.id.desc()).limit(limit)))
+
+
+def node_of(db: Session, kb_id) -> int:
+    """The access node of a knowledge base, for @Can(…, at=Param("kb_id", to_node=node_of)).
+    NotFound (-> 404) when there's no such knowledge base."""
+    try:
+        kb_id = kb_id if isinstance(kb_id, uuid.UUID) else uuid.UUID(str(kb_id))
+    except ValueError:
+        raise NotFound("No such knowledge base.") from None
+    return require_kb(db, kb_id)[1].id

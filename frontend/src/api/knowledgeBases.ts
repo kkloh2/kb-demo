@@ -41,7 +41,8 @@ export interface ScopeEntry {
 }
 
 export interface Kb {
-  id: number;
+  id: string; // UUIDv7
+  node_id: number; // its access node (for /api/nodes/{node_id}/grants)
   name: string;
   description: string;
   library_url: string;
@@ -85,7 +86,7 @@ export interface Item {
 }
 
 export interface Run {
-  id: number;
+  id: string; // UUIDv7
   trigger: "CREATE" | "MANUAL" | "SCHEDULE" | "SETTINGS";
   started_by: string | null;
   started_at: string;
@@ -129,18 +130,18 @@ export const browseLibrary = (t: string, driveId: string, itemId: string) =>
 export const createKb = (t: string, body: KbIn) =>
   api<KbDetail>(t, "/knowledge-bases", { method: "POST", body: json(body) });
 
-export const getKb = (t: string, id: number) => api<KbDetail>(t, `/knowledge-bases/${id}`);
-export const browseKb = (t: string, id: number, itemId: string) =>
+export const getKb = (t: string, id: string) => api<KbDetail>(t, `/knowledge-bases/${id}`);
+export const browseKb = (t: string, id: string, itemId: string) =>
   api<Entry[]>(t, `/knowledge-bases/${id}/browse?${q({ item_id: itemId })}`);
-export const updateKb = (t: string, id: number, body: Partial<Omit<KbIn, "library_url">>) =>
+export const updateKb = (t: string, id: string, body: Partial<Omit<KbIn, "library_url">>) =>
   api<KbDetail>(t, `/knowledge-bases/${id}`, { method: "PATCH", body: json(body) });
-export const deleteKb = (t: string, id: number) => api<void>(t, `/knowledge-bases/${id}`, { method: "DELETE" });
-export const syncKb = (t: string, id: number) => api<KbDetail>(t, `/knowledge-bases/${id}/sync`, { method: "POST" });
-export const listItems = (t: string, id: number) => api<Item[]>(t, `/knowledge-bases/${id}/items`);
-export const itemFile = (t: string, id: number, itemId: string) =>
+export const deleteKb = (t: string, id: string) => api<void>(t, `/knowledge-bases/${id}`, { method: "DELETE" });
+export const syncKb = (t: string, id: string) => api<KbDetail>(t, `/knowledge-bases/${id}/sync`, { method: "POST" });
+export const listItems = (t: string, id: string) => api<Item[]>(t, `/knowledge-bases/${id}/items`);
+export const itemFile = (t: string, id: string, itemId: string) =>
   apiBlob(t, `/knowledge-bases/${id}/items/${encodeURIComponent(itemId)}/file`);
-export const listRuns = (t: string, id: number) => api<Run[]>(t, `/knowledge-bases/${id}/runs`);
-export const getRun = (t: string, id: number, runId: number) => api<RunDetail>(t, `/knowledge-bases/${id}/runs/${runId}`);
+export const listRuns = (t: string, id: string) => api<Run[]>(t, `/knowledge-bases/${id}/runs`);
+export const getRun = (t: string, id: string, runId: string) => api<RunDetail>(t, `/knowledge-bases/${id}/runs/${runId}`);
 
 /** "1.2 MB" */
 export function bytes(n: number | null | undefined): string {

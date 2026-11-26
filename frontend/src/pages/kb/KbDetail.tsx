@@ -39,7 +39,7 @@ export function KbDetail({ token, kb, notice, error, onClearMessage, onBack, onS
 
   // The syncs so far, shared by Sync schedules and Sync reports; read again as syncs start and end.
   const [runs, setRuns] = useState<Run[] | null>(null);
-  const [runId, setRunId] = useState<number | null>(null);
+  const [runId, setRunId] = useState<string | null>(null);
   const { error: runsError, fail } = useErrors(onSessionEnded);
   useEffect(() => {
     listRuns(token, kb.id).then(setRuns).catch(fail);

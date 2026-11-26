@@ -1,5 +1,8 @@
 """Knowledge bases: SharePoint document libraries whose selected folders and files are synced into
-local storage (settings.knowledge_base_dir / <node id> / <path in the library>).
+local storage (settings.knowledge_base_dir / <knowledge base id> / <path in the library>).
+
+Knowledge bases and their syncs have UUIDv7 ids (what the API and links use). Each knowledge base
+also has its own KNOWLEDGE_BASE node in app.users (node_id), which holds its name and its grants.
 
     knowledge_base     one per KNOWLEDGE_BASE node: the library, the schedule, the latest state
     kb_scope           what was selected: folders (with everything below, now and later) or single
@@ -17,12 +20,13 @@ Item statuses:
 Access comes from the node's grants (app.users): OWNER changes and syncs, VIEWER looks.
 """
 
+import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, UTCDateTime, utcnow
+from app.db.base import Base, UTCDateTime, utcnow, uuid7
 
 AVAILABLE = ("ADDED", "MODIFIED", "UNMODIFIED")
 UNAVAILABLE = ("DELETED", "FAILED", "SKIPPED", "BLOCKED")
@@ -50,7 +54,8 @@ class KnowledgeBase(Base):
         CheckConstraint("length(description) <= 500", name="ck_kb_description"),
     )
 
-    node_id: Mapped[int] = mapped_column(ForeignKey("hierarchy_node.id"), primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    node_id: Mapped[int] = mapped_column(ForeignKey("hierarchy_node.id"), unique=True)
     description: Mapped[str] = mapped_column(String(500), default="")  # DESCRIPTION_MAX in schemas.py
     library_url: Mapped[str] = mapped_column(String(2048))
     site_name: Mapped[str] = mapped_column(String(256), default="")
@@ -78,7 +83,7 @@ class KbScope(Base):
         CheckConstraint("mode IN ('INCLUDE', 'EXCLUDE')", name="ck_kb_scope_mode"),
     )
 
-    kb_id: Mapped[int] = mapped_column(ForeignKey("knowledge_base.node_id", ondelete="CASCADE"), primary_key=True)
+    kb_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("knowledge_base.id", ondelete="CASCADE"), primary_key=True)
     item_id: Mapped[str] = mapped_column(String(256), primary_key=True)  # SharePoint driveItem id
     kind: Mapped[str] = mapped_column(String(8))
     mode: Mapped[str] = mapped_column(String(8))
@@ -95,7 +100,7 @@ class KbItem(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    kb_id: Mapped[int] = mapped_column(ForeignKey("knowledge_base.node_id", ondelete="CASCADE"))
+    kb_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("knowledge_base.id", ondelete="CASCADE"))
     item_id: Mapped[str] = mapped_column(String(256))
     kind: Mapped[str] = mapped_column(String(8))
     name: Mapped[str] = mapped_column(String(512))
@@ -108,7 +113,7 @@ class KbItem(Base):
     has_local_copy: Mapped[bool] = mapped_column(default=False)
     synced_at: Mapped[datetime | None] = mapped_column(UTCDateTime)  # when its status or content last changed
     # The last sync that saw it in SharePoint (its Unmodified files are listed from here, not stored per sync).
-    last_run_id: Mapped[int | None] = mapped_column(ForeignKey("kb_sync_run.id", ondelete="SET NULL"))
+    last_run_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("kb_sync_run.id", ondelete="SET NULL"))
 
 
 class KbSyncRun(Base):
@@ -119,8 +124,8 @@ class KbSyncRun(Base):
         Index("ix_kb_sync_run_kb", "kb_id", "started_at"),
     )
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    kb_id: Mapped[int] = mapped_column(ForeignKey("knowledge_base.node_id", ondelete="CASCADE"))
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    kb_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("knowledge_base.id", ondelete="CASCADE"))
     trigger: Mapped[str] = mapped_column(String(16))
     started_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))  # None = schedule
     started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
@@ -140,7 +145,7 @@ class KbSyncItem(Base):
     __tablename__ = "kb_sync_item"
     __table_args__ = (CheckConstraint(f"status IN {ITEM_STATUSES}", name="ck_kb_sync_item_status"),)
 
-    run_id: Mapped[int] = mapped_column(ForeignKey("kb_sync_run.id", ondelete="CASCADE"), primary_key=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("kb_sync_run.id", ondelete="CASCADE"), primary_key=True)
     item_id: Mapped[str] = mapped_column(String(256), primary_key=True)
     path: Mapped[str] = mapped_column(String(2048))
     size: Mapped[int | None] = mapped_column()

@@ -1,6 +1,7 @@
 """Knowledge bases against a fake SharePoint (fake_graph.py): creating one, what each sync does to
 each item, the report, the token, the schedule, and who may do what."""
 
+import uuid
 import shutil
 from datetime import timedelta
 
@@ -301,9 +302,9 @@ def test_due_syncs_are_started_by_the_scheduler(client, login, fake):
     manual = _create(client, admin, fake, ("+", "/Drafts"), sync_schedule="MANUAL")
     assert scheduler.tick() == []  # next one is tomorrow
     with new_session() as db:
-        db.get(KnowledgeBase, daily["id"]).next_sync_at = utcnow() - timedelta(minutes=1)
+        db.get(KnowledgeBase, uuid.UUID(daily["id"])).next_sync_at = utcnow() - timedelta(minutes=1)
         db.commit()
-    assert scheduler.tick() == [daily["id"]]
+    assert scheduler.tick() == [uuid.UUID(daily["id"])]
     runs = client.get(f"/api/knowledge-bases/{daily['id']}/runs", headers=admin).json()
     assert runs[0]["trigger"] == "SCHEDULE" and runs[0]["started_by"] is None
     assert client.get(f"/api/knowledge-bases/{manual['id']}", headers=admin).json()["next_sync_at"] is None
@@ -327,7 +328,7 @@ def test_the_creator_owns_it_and_a_viewer_can_only_look(client, login, fake):
     kb = _create(client, admin, fake, ("+", "/Policies"))
     assert "knowledge_bases.manage" in kb["permissions"]
     login("analyst")
-    r = client.post(f"/api/nodes/{kb['id']}/grants", headers=admin, json={"lan_id": "analyst", "role": "VIEWER"})
+    r = client.post(f"/api/nodes/{kb['node_id']}/grants", headers=admin, json={"lan_id": "analyst", "role": "VIEWER"})
     assert r.status_code == 201
     analyst = login("analyst")
     listed = client.get("/api/knowledge-bases", headers=analyst).json()
@@ -368,6 +369,21 @@ def test_last_updated_is_a_settings_change_not_a_sync(client, login, fake):
     assert same["updated_at"] == after["updated_at"]  # nothing changed
 
 
+def test_knowledge_bases_and_syncs_have_uuid7_ids(client, login, fake):
+    admin = login("admin")
+    kb = _create(client, admin, fake, ("+", "/Policies"))
+    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json()[0]
+    for value in (kb["id"], run["id"]):
+        assert uuid.UUID(value).version == 7
+    assert isinstance(kb["node_id"], int)  # its access node keeps a plain id
+    assert sync.local_root(uuid.UUID(kb["id"])).name == kb["id"]  # files live under the UUID
+    assert _local(kb["id"], "/Policies/Credit.pdf").exists()
+    assert client.get(f"/api/knowledge-bases/{kb['id']}/runs/{run['id']}", headers=admin).status_code == 200
+    for malformed in ("123", "not-a-uuid"):  # not a UUID at all: a bad request
+        assert client.get(f"/api/knowledge-bases/{malformed}", headers=admin).status_code == 422, malformed
+    assert client.get(f"/api/knowledge-bases/{uuid.uuid4()}", headers=admin).status_code == 404  # no such one
+
+
 def test_local_paths_cannot_escape_the_knowledge_base(tmp_path):
     assert sync.local_path(7, "/../../etc/passwd") == sync.local_root(7) / "etc" / "passwd"
 
@@ -394,7 +410,7 @@ def test_daily_runs_at_its_time_on_its_days(client, login, fake):
     assert (due.hour, due.minute, due.weekday() in (0, 2, 4)) == (7, 30, True)
 
     with new_session() as db:  # from a Tuesday 08:00 in Singapore, the next is Wednesday 07:30
-        row = db.get(KnowledgeBase, kb["id"])
+        row = db.get(KnowledgeBase, uuid.UUID(kb["id"]))
         tuesday = datetime(2026, 11, 24, 8, 0, tzinfo=ZoneInfo("Asia/Singapore"))
         nxt = sync.next_sync(row, after=tuesday).astimezone(ZoneInfo("Asia/Singapore"))
         assert (nxt.date().isoformat(), nxt.hour, nxt.minute) == ("2026-11-25", 7, 30)
