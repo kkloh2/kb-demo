@@ -2,6 +2,7 @@
 
     msal.ConfidentialClientApplication(
         client_id, authority=<authority host>/<tenant id>,
+        validate_authority=False,
         client_credential={"private_key": <PEM key>, "thumbprint": <SHA-1 of the certificate>,
                            "passphrase": <if the key is encrypted>,
                            "public_certificate": <the certificate, only for subject name/issuer auth>})
@@ -10,6 +11,9 @@
 Settings (DATAHUB_…): SHAREPOINT_TENANT_ID, SHAREPOINT_CLIENT_ID, SHAREPOINT_PRIVATE_KEY_FILE (PEM),
 SHAREPOINT_CERTIFICATE_FILE (.crt / PEM; its thumbprint is worked out from it), and optionally
 SHAREPOINT_KEY_PASSPHRASE, SHAREPOINT_SEND_CERTIFICATE, SHAREPOINT_AUTHORITY_HOST, SHAREPOINT_SCOPE.
+
+MSAL's HTTP goes through http.MsalHttpClient: the session shared with Graph, with
+SHAREPOINT_PROXY, SHAREPOINT_CA_BUNDLE and the timeout (see http.py).
 
 The key and certificate are read once and checked (they belong together, the certificate hasn't
 expired). MSAL keeps the token in memory and asks Microsoft again when it's about to expire. When
@@ -21,7 +25,10 @@ import threading
 from datetime import UTC, datetime
 from typing import Protocol
 
+import requests
+
 from app.core.config import get_settings
+from app.knowledge_bases import http
 
 
 class TokenUnavailable(Exception):
@@ -97,7 +104,11 @@ class CertificateTokenProvider:
                 s.sharepoint_client_id.strip(),
                 authority=f"{s.sharepoint_authority_host.rstrip('/')}/{s.sharepoint_tenant_id.strip()}",
                 client_credential=credential,
+                http_client=http.MsalHttpClient(http.session(), http.timeout()),
+                validate_authority=False,  # don't ask Microsoft to vouch for the authority URL first
             )
+        except requests.RequestException as e:  # MSAL looks the authority up while it starts
+            raise TokenUnavailable(f"Couldn't reach Microsoft to sign in to SharePoint: {http.describe(e)}.") from None
         except Exception as e:  # e.g. an authority MSAL can't reach or doesn't accept
             raise TokenUnavailable(f"Couldn't set up the SharePoint sign-in: {e}") from None
 
@@ -108,7 +119,10 @@ class CertificateTokenProvider:
                 self._app = self._application()
             try:
                 result = self._app.acquire_token_for_client(scopes=[get_settings().sharepoint_scope])
-            except Exception as e:  # network trouble inside MSAL
+            except requests.RequestException as e:
+                self._app = None
+                raise TokenUnavailable(f"Couldn't reach Microsoft to sign in to SharePoint: {http.describe(e)}.") from None
+            except Exception as e:  # anything else inside MSAL
                 self._app = None
                 raise TokenUnavailable(f"Couldn't reach Microsoft to sign in to SharePoint: {e}") from None
         if "access_token" in result:

@@ -86,6 +86,10 @@ class Settings(BaseSettings):
     sharepoint_send_certificate: bool = False  # send the certificate too (subject name/issuer auth)
     sharepoint_authority_host: str = "https://login.microsoftonline.com"
     sharepoint_scope: str = "https://graph.microsoft.com/.default"
+    # One proxy for the sign-in and every Graph call, and the CA certificates to trust behind it
+    # (app/knowledge_bases/http.py). HTTP_PROXY / HTTPS_PROXY in the environment are not used.
+    sharepoint_proxy: str = ""  # e.g. http://proxy.corp:8080 or http://user:password@proxy.corp:8080
+    sharepoint_ca_bundle: Path | None = None  # PEM file, for a proxy that inspects HTTPS
     # Development without SharePoint: a local folder stands in for every document library. Any
     # valid link then resolves to it, and syncs copy from it; no Graph call and no token is needed.
     sharepoint_mock_dir: Path | None = None

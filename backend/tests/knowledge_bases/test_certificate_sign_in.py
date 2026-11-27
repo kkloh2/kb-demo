@@ -37,8 +37,10 @@ class FakeMsal:
     made: list["FakeMsal"] = []
     answer: dict = {"access_token": "graph-token", "token_type": "Bearer", "expires_in": 3599}
 
-    def __init__(self, client_id, authority, client_credential):
+    def __init__(self, client_id, authority, client_credential, http_client=None, validate_authority=True):
         self.client_id, self.authority, self.credential = client_id, authority, client_credential
+        self.validate_authority = validate_authority
+        self.http_client = http_client
         self.asked: list[list[str]] = []
         FakeMsal.made.append(self)
 
@@ -73,6 +75,7 @@ def test_signs_in_with_the_key_and_the_certificates_thumbprint(configured):
     assert app.credential["private_key"].startswith("-----BEGIN PRIVATE KEY-----")
     assert "public_certificate" not in app.credential and "passphrase" not in app.credential
     assert app.asked == [["https://graph.microsoft.com/.default"]]
+    assert app.validate_authority is False
 
 
 def test_the_app_is_reused_and_a_401_starts_over(configured):

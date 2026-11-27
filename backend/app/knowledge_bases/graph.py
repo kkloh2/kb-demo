@@ -7,20 +7,21 @@
 
 Every request carries the bearer token from token.token_provider(). On a 401 the provider is
 asked again (refresh=True) and the request retried once; a second 401 is GraphError(401).
+Requests go through the session shared with the sign-in (http.py: proxy, CA bundle, timeout).
 """
 
 import base64
 import json
-import shutil
-import urllib.error
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import requests
+
 from app.core.config import get_settings
+from app.knowledge_bases import http
 from app.knowledge_bases.token import TokenProvider, token_provider
 
 
@@ -96,31 +97,39 @@ class Graph:
     def __init__(self, provider: TokenProvider | None = None, base_url: str | None = None):
         self.provider = provider or token_provider()
         self.base_url = (base_url or get_settings().graph_base_url).rstrip("/")
-        self.timeout = get_settings().graph_timeout_seconds
+        self.session = http.session()
+        self.timeout = http.timeout()
         self._token: str | None = None
 
     # ------------------------------------------------------------------ plumbing
 
-    def _open(self, url: str):
+    def _open(self, url: str) -> requests.Response:
+        """A streamed response with a 2xx status (use it in a with block, so it's closed)."""
         if not url.startswith("http"):
             url = self.base_url + url
         for attempt in (0, 1):
             if self._token is None or attempt == 1:
                 self._token = self.provider.get(refresh=attempt == 1)
-            req = urllib.request.Request(url, headers={"Authorization": f"Bearer {self._token}", "Accept": "application/json"})
             try:
-                return urllib.request.urlopen(req, timeout=self.timeout)
-            except urllib.error.HTTPError as e:
-                if e.code == 401 and attempt == 0:
-                    continue  # ask for a fresh token and try once more
-                raise GraphError(e.code, _message(e)) from None
-            except (urllib.error.URLError, TimeoutError, OSError) as e:
-                raise GraphError(0, f"Can't reach SharePoint: {getattr(e, 'reason', e)}") from None
+                res = self.session.get(url, headers={"Authorization": f"Bearer {self._token}", "Accept": "application/json"},
+                                       timeout=self.timeout, stream=True)
+            except requests.RequestException as e:
+                raise GraphError(0, f"Can't reach SharePoint: {http.describe(e)}.") from None
+            if res.status_code < 400:
+                return res
+            message = _message(res)
+            res.close()
+            if res.status_code == 401 and attempt == 0:
+                continue  # ask for a fresh token and try once more
+            raise GraphError(res.status_code, message)
         raise GraphError(401, "SharePoint refused the token.")
 
     def _json(self, url: str) -> dict[str, Any]:
         with self._open(url) as res:
-            return json.loads(res.read().decode("utf-8"))
+            try:
+                return json.loads(res.content.decode("utf-8"))
+            except requests.RequestException as e:
+                raise GraphError(0, f"Can't reach SharePoint: {http.describe(e)}.") from None
 
     # ------------------------------------------------------------------ calls
 
@@ -202,7 +211,11 @@ class Graph:
         try:
             with self._open(f"/drives/{urllib.parse.quote(drive_id)}/items/{urllib.parse.quote(item_id)}/content") as res, \
                     open(tmp, "wb") as f:
-                shutil.copyfileobj(res, f, length=1024 * 1024)
+                try:
+                    for chunk in res.iter_content(chunk_size=1024 * 1024):
+                        f.write(chunk)
+                except requests.RequestException as e:
+                    raise GraphError(0, f"The download stopped: {http.describe(e)}.") from None
             size = tmp.stat().st_size
             tmp.replace(dest)
             return size
@@ -210,9 +223,8 @@ class Graph:
             tmp.unlink(missing_ok=True)
 
 
-def _message(e: urllib.error.HTTPError) -> str:
+def _message(res: requests.Response) -> str:
     try:
-        body = json.loads(e.read().decode("utf-8"))
-        return body.get("error", {}).get("message") or f"SharePoint answered {e.code}."
+        return res.json().get("error", {}).get("message") or f"SharePoint answered {res.status_code}."
     except Exception:
-        return f"SharePoint answered {e.code}."
+        return f"SharePoint answered {res.status_code}."
