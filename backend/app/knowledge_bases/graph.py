@@ -1,7 +1,8 @@
 """A small Microsoft Graph client for SharePoint document libraries, over plain HTTPS.
 
     resolve_library(url)          the library a link points to: drive id, names, root item id
-    children(drive_id, item_id)   one folder's folders and files (all pages)
+    children_page(drive_id, item_id, cursor)  one page of a folder, and the next page's cursor
+    children(drive_id, item_id)   one folder's folders and files (all pages; the sync uses it)
     download(drive_id, item_id)   a file's content, streamed to a local path
 
 Every request carries the bearer token from token.token_provider(). On a 401 the provider is
@@ -21,6 +22,9 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.knowledge_bases.token import TokenProvider, token_provider
+
+
+PAGE = 200  # items per page when browsing a folder (Graph's $top)
 
 
 class GraphError(Exception):
@@ -158,20 +162,37 @@ class Graph:
         return Preview(drive_id=drive_id, root_item_id=root["id"], library_name=drive.get("name", ""), site_name=site_name,
                        web_url=drive.get("webUrl", ""), folders=folders, files=len(top) - folders)
 
-    def children(self, drive_id: str, item_id: str) -> list[Entry]:
-        url = (f"/drives/{urllib.parse.quote(drive_id)}/items/{urllib.parse.quote(item_id)}/children"
-               "?$select=id,name,size,folder,file,cTag,lastModifiedDateTime&$top=200")
+    def children_page(self, drive_id: str, item_id: str, cursor: str | None = None) -> tuple[list[Entry], str | None]:
+        """One page (up to PAGE items) of a folder's folders and files, and the cursor for the next
+        page (Graph's @odata.nextLink) or None. A cursor is only followed when it's a Graph URL for
+        this same folder: it comes back from the browser, and the request carries the token."""
+        url = (self._check_next(cursor, drive_id, item_id) if cursor else
+               f"/drives/{urllib.parse.quote(drive_id)}/items/{urllib.parse.quote(item_id)}/children"
+               f"?$select=id,name,size,folder,file,cTag,lastModifiedDateTime&$top={PAGE}")
+        page = self._json(url)
         out: list[Entry] = []
-        while url:
-            page = self._json(url)
-            for v in page.get("value", []):
-                folder = v.get("folder")
-                out.append(Entry(item_id=v["id"], name=v["name"], is_folder=folder is not None,
-                                 size=v.get("size"), version_tag=v.get("cTag"),
-                                 modified_at=_when(v.get("lastModifiedDateTime")),
-                                 child_count=folder.get("childCount") if folder else None))
-            url = page.get("@odata.nextLink")
+        for v in page.get("value", []):
+            folder = v.get("folder")
+            out.append(Entry(item_id=v["id"], name=v["name"], is_folder=folder is not None,
+                             size=v.get("size"), version_tag=v.get("cTag"),
+                             modified_at=_when(v.get("lastModifiedDateTime")),
+                             child_count=folder.get("childCount") if folder else None))
+        return out, page.get("@odata.nextLink")
+
+    def children(self, drive_id: str, item_id: str) -> list[Entry]:
+        """All of a folder's folders and files (every page). Used by the sync."""
+        out, cursor = self.children_page(drive_id, item_id)
+        while cursor:
+            more, cursor = self.children_page(drive_id, item_id, cursor)
+            out += more
         return out
+
+    def _check_next(self, cursor: str, drive_id: str, item_id: str) -> str:
+        nxt, base = urllib.parse.urlsplit(cursor), urllib.parse.urlsplit(self.base_url)
+        want = urllib.parse.unquote(base.path).rstrip("/") + f"/drives/{drive_id}/items/{item_id}/children"
+        if (nxt.scheme, nxt.netloc) != (base.scheme, base.netloc) or urllib.parse.unquote(nxt.path) != want:
+            raise GraphError(400, "That isn't the next page of this folder.")
+        return cursor
 
     def download(self, drive_id: str, item_id: str, dest: Path) -> int:
         """Stream the file to `dest` (through a temporary file, so a failed download never leaves a

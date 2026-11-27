@@ -6,7 +6,8 @@ remove what's gone, and record what happened to every item.
     run(kb_id, trigger, by)     the sync itself, in its own database session
 
 What's in the selection: the closest kb_scope entry at or above an item decides (INCLUDE or
-EXCLUDE); with none, the item is out. Folders are only opened when they are in, or when something
+EXCLUDE); with none, the item is out. An entry on the library's root (path "") takes the whole
+library, including folders and files added at its top level later. Folders are only opened when they are in, or when something
 selected lies below them.
 
 Each file is compared with what was synced before by its cTag, which changes with the content:
@@ -18,9 +19,10 @@ Each file is compared with what was synced before by its cTag, which changes wit
     any other error             -> FAILED (the previous local copy is kept; tried again next sync)
     not seen any more           -> DELETED (local copy removed), unless its folder couldn't be read
 
-Files are kept by the configured store (storage.py: local folder today; S3 or HDFS later). Each
-download lands in a local staging file, then goes to the store. If the store can't work, the
-sync ends FAILED with its message.
+The sync only deals with the knowledge base's staging folder (staging_path): downloads go there and
+deletions happen there; it's kept as a mirror of the selection. Copying staging to the storage
+base is a separate, downstream step (copy.py), run after the sync only when
+DATAHUB_KNOWLEDGE_BASE_COPY_MODE=after_sync.
 
 Work is committed file by file, so a long sync never holds the database's write lock for long.
 """
@@ -38,7 +40,7 @@ from app.core.config import get_settings
 from app.core.errors import Conflict
 from app.db.base import utcnow
 from app.db.session import new_session
-from app.knowledge_bases import source
+from app.knowledge_bases import copy, source
 from app.knowledge_bases.graph import Entry, Graph, GraphError
 from app.knowledge_bases.models import (
     KbItem,
@@ -49,7 +51,7 @@ from app.knowledge_bases.models import (
     KnowledgeBase,
     Schedule,
 )
-from app.knowledge_bases.storage import StorageError, file_store, staging_file
+from app.knowledge_bases.storage import StagingArea, StorageError
 from app.knowledge_bases.token import TokenUnavailable
 from app.users.models import HierarchyNode
 
@@ -117,7 +119,7 @@ class _Sync:
         self.unreadable: list[str] = []  # folder paths that couldn't be listed: nothing below is deleted
         self.folder_problems: list[str] = []  # folders that failed or were blocked (not in the report)
         self.limit = kb.max_file_mb * 1024 * 1024
-        self.store = file_store()
+        self.staging = StagingArea(kb.staging_path)  # the sync only ever writes here
 
     # ------------------------------------------------------------------ crawl
 
@@ -163,26 +165,21 @@ class _Sync:
         had_copy = prev is not None and prev.has_local_copy
         if e.size is not None and e.size > self.limit:
             if had_copy:
-                self.store.delete(self.kb.id, prev.path)
+                self.staging.delete(prev.path)
             self.record(e, path, "SKIPPED", f"Larger than the {self.kb.max_file_mb} MB limit.", has_copy=False)
             return
         unchanged = had_copy and prev.version_tag == e.version_tag and prev.path == path
-        if unchanged and self.store.exists(self.kb.id, path):
+        if unchanged and self.staging.exists(path):
             self.record(e, path, "UNMODIFIED", None, has_copy=True)
             return
-        staged = staging_file(self.kb.id)  # download here first, then hand it to the store
-        try:
-            try:
-                size = self.graph.download(self.kb.drive_id, e.item_id, staged)
-            except GraphError as err:
-                status = "BLOCKED" if err.status in (401, 403) else "FAILED"
-                self.record(e, path, status, err.message, has_copy=had_copy and status == "FAILED", keep_tag=True)
-                return
-            self.store.put(self.kb.id, path, staged)  # StorageError ends the whole sync (see run)
-        finally:
-            staged.unlink(missing_ok=True)
+        try:  # straight into staging (through a .part file, renamed when complete)
+            size = self.graph.download(self.kb.drive_id, e.item_id, self.staging.path(path))
+        except GraphError as err:
+            status = "BLOCKED" if err.status in (401, 403) else "FAILED"
+            self.record(e, path, status, err.message, has_copy=had_copy and status == "FAILED", keep_tag=True)
+            return
         if had_copy and prev.path != path:
-            self.store.delete(self.kb.id, prev.path)
+            self.staging.delete(prev.path)
         self.record(e, path, "MODIFIED" if had_copy else "ADDED", None, has_copy=True, size=size)
 
     # ------------------------------------------------------------------ bookkeeping
@@ -231,7 +228,7 @@ class _Sync:
                 continue  # its folder couldn't be read this time: don't assume it's gone
             if item.kind == "FILE":
                 if item.has_local_copy:
-                    self.store.delete(self.kb.id, item.path)
+                    self.staging.delete(item.path)
                 if item.status != "DELETED":  # rows kept as Deleted by older versions go quietly
                     self.report(item, "DELETED", None)
             else:
@@ -240,7 +237,7 @@ class _Sync:
             del self.items[item.item_id]
         self.db.commit()
         for path in sorted(gone_folders, key=lambda p: -len(p)):
-            self.store.prune(self.kb.id, path)
+            self.staging.prune(path)
 
 
 def run(kb_id: uuid.UUID, trigger: str, by_id: int | None, graph: Graph | None = None) -> uuid.UUID:
@@ -257,7 +254,8 @@ def run(kb_id: uuid.UUID, trigger: str, by_id: int | None, graph: Graph | None =
 
         try:
             sync = _Sync(db, kb, run_row, graph or source.client())
-            sync.walk(kb.root_item_id, "", None)
+            root = sync.scopes.get(kb.root_item_id)  # "the whole library" is an entry on the root itself
+            sync.walk(kb.root_item_id, "", root.mode if root is not None else None)
             sync.remove_unseen()
             problems = run_row.failed + run_row.blocked + len(sync.folder_problems)
             if sync.folder_problems:
@@ -282,12 +280,12 @@ def run(kb_id: uuid.UUID, trigger: str, by_id: int | None, graph: Graph | None =
                      deleted=run_row.deleted, failed=run_row.failed, skipped=run_row.skipped,
                      blocked=run_row.blocked, error=run_row.error)
         db.commit()
-        return run_row.id
+        status = run_row.status
+    if status != "FAILED" and get_settings().knowledge_base_copy_mode == "after_sync":
+        copy.copy_to_storage(kb_id, by_id)  # a failed copy is recorded there; it never fails the sync
+    return run_row.id
 
 
-def remove_files(kb_id: uuid.UUID) -> None:
-    """Remove everything stored for a deleted knowledge base (wherever the store keeps it)."""
-    try:
-        file_store().delete_all(kb_id)
-    except StorageError:
-        log.exception("Knowledge base %s: couldn't remove its stored files", kb_id)
+def remove_staging(kb: KnowledgeBase) -> None:
+    """Remove a deleted knowledge base's staging folder. Its storage copy is left to the downstream job."""
+    StagingArea(kb.staging_path).delete_all()

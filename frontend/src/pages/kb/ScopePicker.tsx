@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { bytes, type Entry, type ScopeEntry } from "../../api/knowledgeBases";
+import { bytes, type BrowsePage, type Entry, type ScopeEntry } from "../../api/knowledgeBases";
 import { Alert, when } from "../../components/common";
 import { ChevronIcon, FileIcon, FolderIcon, SearchIcon } from "../../components/Icons";
+import { Select } from "../../components/Select";
 import { SortHeader, useSort } from "../../components/Sort";
 
 /**
@@ -13,6 +14,11 @@ import { SortHeader, useSort } from "../../components/Sort";
  * above an item says whether it's in. Ticking a folder takes it and everything below it, now and
  * later; unticking something inside a ticked folder leaves it out. A folder with a different
  * choice somewhere below it shows as partly ticked. Choices below an item are cleared when it's toggled.
+ *
+ * "Whole library" is one INCLUDE on the library's own root (path ""): everything, including what's
+ * added at the top level later. It's chosen only with the Content dropdown, never by ticking rows,
+ * and then the tree is read-only (browse, no ticking): nothing can be left out of it.
+ * There's no "tick everything shown" box: to take a whole folder, tick the folder itself.
  */
 export function ScopePicker({
   rootId,
@@ -24,31 +30,42 @@ export function ScopePicker({
 }: {
   rootId: string;
   rootName: string;
-  load: (itemId: string) => Promise<Entry[]>;
+  load: (itemId: string, cursor?: string) => Promise<BrowsePage>;
   value: ScopeEntry[];
   onChange: (next: ScopeEntry[]) => void;
   disabled?: boolean;
 }) {
   // Where we are: the library, then each folder opened, with its path in the library.
   const [trail, setTrail] = useState<{ id: string; name: string; path: string }[]>([{ id: rootId, name: rootName, path: "" }]);
-  const [cache, setCache] = useState<Record<string, Entry[] | { error: string }>>({});
+  // Each opened folder: what's loaded so far, the cursor for its next page, and whether a page is on the way.
+  const [cache, setCache] = useState<Record<string, Folder>>({});
   const [query, setQuery] = useState("");
   const here = trail[trail.length - 1];
+  const cacheRef = useRef(cache);
+  cacheRef.current = cache;
+  const inFlight = useRef(new Set<string>());
 
-  const open = useCallback(
+  /** Load a folder's next page (its first, if nothing is loaded yet). One at a time per folder. */
+  const loadMore = useCallback(
     (id: string) => {
-      if (cache[id] && !("error" in cache[id])) return;
-      load(id)
-        .then((entries) => setCache((c) => ({ ...c, [id]: entries })))
-        .catch((err) => setCache((c) => ({ ...c, [id]: { error: err instanceof Error ? err.message : "Couldn't load." } })));
+      const st = cacheRef.current[id];
+      if (inFlight.current.has(id) || (st && st.next === null && !st.error)) return;
+      inFlight.current.add(id);
+      setCache((c) => ({ ...c, [id]: { items: c[id]?.items ?? [], next: c[id]?.next ?? null, loading: true } }));
+      load(id, st?.next ?? undefined)
+        .then((page) => setCache((c) => ({ ...c, [id]: { items: [...(c[id]?.items ?? []), ...page.items], next: page.next, loading: false } })))
+        .catch((err) => setCache((c) => ({ ...c, [id]: { ...c[id], loading: false, error: err instanceof Error ? err.message : "Couldn't load." } })))
+        .finally(() => inFlight.current.delete(id));
     },
-    [load, cache],
+    [load],
   );
 
-  useEffect(() => open(here.id), [here.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!cacheRef.current[here.id]) loadMore(here.id);
+  }, [here.id, loadMore]);
 
   const loaded = cache[here.id];
-  const entries = loaded && !("error" in loaded) ? loaded : null;
+  const entries = loaded && (loaded.items.length > 0 || (!loaded.loading && !loaded.error)) ? loaded.items : null;
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (entries ?? []).filter((e) => !q || e.name.toLowerCase().includes(q));
@@ -63,6 +80,24 @@ export function ScopePicker({
     },
     { key: "name", dir: "asc" },
   );
+
+  // Searching or sorting by Size / Last modified needs the whole folder: load the rest first.
+  const needAll = query.trim() !== "" || sort.key !== "name" || sort.dir !== "asc";
+  useEffect(() => {
+    if (needAll && loaded?.next && !loaded.loading && !loaded.error) loadMore(here.id);
+  }, [needAll, loaded, here.id, loadMore]);
+
+  // Scrolling near the end of the list loads the next page.
+  const listRef = useRef<HTMLDivElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const end = endRef.current;
+    if (!end || !loaded?.next) return;
+    const seen = new IntersectionObserver((hits) => hits.some((h) => h.isIntersecting) && loadMore(here.id),
+      { root: listRef.current, rootMargin: "200px" });
+    seen.observe(end);
+    return () => seen.disconnect();
+  }, [loaded?.next, here.id, loadMore]);
 
   function go(index: number) {
     setTrail((t) => t.slice(0, index + 1));
@@ -85,34 +120,30 @@ export function ScopePicker({
     onChange(next);
   }
 
-  // The header box ticks every row shown.
+  const whole = isWholeLibrary(value);
+  const wholeLibrary = (): ScopeEntry[] => [{ item_id: rootId, kind: "FOLDER", mode: "INCLUDE", path: "" }];
+
   const shown = sorted.map((e) => ({ e, path: `${here.path}/${e.name}` }));
-  const allOn = shown.length > 0 && shown.every(({ e, path }) => state(value, e, path) === "on");
-  const someOn = shown.some(({ e, path }) => state(value, e, path) !== "off");
-  function toggleAll() {
-    let next = value;
-    for (const { e, path } of shown) {
-      const st = state(next, e, path);
-      if (allOn ? st === "on" : st !== "on") {
-        const rest = next.filter((v) => v.item_id !== e.item_id && !v.path.startsWith(path + "/"));
-        const inherited = decision(rest, path, "");
-        next = [...rest];
-        if (!allOn && inherited !== "INCLUDE") next.push({ item_id: e.item_id, kind: e.kind, mode: "INCLUDE", path });
-        if (allOn && inherited === "INCLUDE") next.push({ item_id: e.item_id, kind: e.kind, mode: "EXCLUDE", path });
-      }
-    }
-    onChange(next);
-  }
 
   return (
     <div className="picker">
+      <div className="picker__mode">
+        <label className="form-field">
+          <span>Content</span>
+          <Select value={whole ? "whole" : "some"} disabled={disabled}
+            onChange={(e) => onChange(e.target.value === "whole" ? wholeLibrary() : [])}>
+            <option value="whole">Whole library</option>
+            <option value="some">Selected folders and files</option>
+          </Select>
+        </label>
+        {!whole && <p className="picker__summary" aria-live="polite">{describeScope(value)}</p>}
+      </div>
       <div className="toolbar picker__toolbar">
         <label className="search">
           <SearchIcon />
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)}
             placeholder="Search this folder" aria-label="Search this folder" />
         </label>
-        <span className="picker__summary">{describeScope(value)}</span>
       </div>
 
       <nav className="crumbs" aria-label="Folder">
@@ -130,8 +161,8 @@ export function ScopePicker({
         ))}
       </nav>
 
-      <div className="picker__list">
-        {loaded && "error" in loaded ? (
+      <div className="picker__list" ref={listRef}>
+        {loaded?.error && !loaded.items.length ? (
           <Alert>{loaded.error}</Alert>
         ) : entries === null ? (
           <p className="admin-message">Loading…</p>
@@ -150,8 +181,7 @@ export function ScopePicker({
             <thead>
               <tr>
                 <th scope="col">
-                  <TriCheck state={allOn ? "on" : someOn ? "partly" : "off"} disabled={disabled}
-                    label="everything in this folder" onChange={toggleAll} />
+                  <span className="visually-hidden">Sync</span>
                 </th>
                 <SortHeader label="Name" sortKey="name" sort={sort} onSort={sortBy} />
                 <SortHeader label="Size" sortKey="size" sort={sort} onSort={sortBy} />
@@ -162,10 +192,10 @@ export function ScopePicker({
               {shown.map(({ e, path }) => {
                 const st = state(value, e, path);
                 return (
-                  <tr key={e.item_id} className={st !== "off" ? "row--selected" : undefined}
+                  <tr key={e.item_id} className={whole || st !== "off" ? "row--selected" : undefined}
                     onDoubleClick={() => e.kind === "FOLDER" && into(e)}>
                     <td>
-                      <TriCheck state={st} disabled={disabled} label={e.name} onChange={() => toggle(e, path)} />
+                      <TriCheck state={whole ? "on" : st} disabled={disabled || whole} label={e.name} onChange={() => toggle(e, path)} />
                     </td>
                     <td>
                       <div className="item-name">
@@ -179,7 +209,7 @@ export function ScopePicker({
                         )}
                       </div>
                     </td>
-                    <td className="muted">{e.kind === "FILE" ? bytes(e.size) : `${e.child_count ?? 0} items`}</td>
+                    <td className="muted">{e.kind === "FILE" ? bytes(e.size) : `${e.child_count ?? 0} item${e.child_count === 1 ? "" : "s"}`}</td>
                     <td className="muted">{when(e.modified_at)}</td>
                   </tr>
                 );
@@ -187,9 +217,23 @@ export function ScopePicker({
             </tbody>
           </table>
         )}
+        {loaded && loaded.items.length > 0 && (
+          <>
+            {loaded.loading && <p className="admin-message picker__more">Loading…</p>}
+            {loaded.error && <Alert>{loaded.error}</Alert>}
+            <div ref={endRef} className="picker__end" aria-hidden="true" />
+          </>
+        )}
       </div>
     </div>
   );
+}
+
+interface Folder {
+  items: Entry[];
+  next: string | null; // cursor for the next page; null once everything is loaded
+  loading: boolean;
+  error?: string;
 }
 
 /** The decision that applies to an item: its own, or the closest one above it. */
@@ -226,8 +270,17 @@ function TriCheck({ state: st, disabled, label, onChange }: {
   );
 }
 
+/** The selection takes the whole library: an INCLUDE on its root (path ""). */
+export function isWholeLibrary(scope: ScopeEntry[]): boolean {
+  return scope.some((s) => s.path === "" && s.mode === "INCLUDE");
+}
+
 /** "2 folders and 3 files selected" — what the selection takes in at its top level. */
 export function describeScope(scope: ScopeEntry[]): string {
+  if (isWholeLibrary(scope)) {
+    const out = scope.filter((s) => s.mode === "EXCLUDE").length;
+    return "Whole library" + (out ? `, ${out} left out` : "");
+  }
   const inc = scope.filter((s) => s.mode === "INCLUDE");
   const folders = inc.filter((s) => s.kind === "FOLDER").length;
   const files = inc.length - folders;

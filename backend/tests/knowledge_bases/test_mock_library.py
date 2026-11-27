@@ -11,9 +11,13 @@ from app.knowledge_bases import storage
 LINK = "https://test"
 
 
+def _staged(kb_id, path):
+    return storage.StagingArea(storage.default_paths(kb_id)[0]).path(path)
+
+
 @pytest.fixture
 def mock_dir(client, monkeypatch, tmp_path):
-    shutil.rmtree(get_settings().knowledge_base_dir, ignore_errors=True)
+    shutil.rmtree(storage.staging_roots()[0], ignore_errors=True)
     root = tmp_path / "mock-sharepoint"
     (root / "Policies" / "Archive").mkdir(parents=True)
     (root / "Policies" / "Credit.pdf").write_bytes(b"credit")
@@ -21,13 +25,12 @@ def mock_dir(client, monkeypatch, tmp_path):
     (root / "Notes.txt").write_bytes(b"notes")
     (root / ".DS_Store").write_bytes(b"hidden")
     monkeypatch.setattr(get_settings(), "sharepoint_mock_dir", root)
-    monkeypatch.setattr(get_settings(), "sharepoint_token_file", None)  # no token is needed
-    monkeypatch.setattr(get_settings(), "sharepoint_token", "")
+    monkeypatch.setattr(get_settings(), "sharepoint_tenant_id", "")  # no sign-in is needed
     return root
 
 
 def _browse(client, admin, item_id):
-    return client.get("/api/knowledge-bases/browse", headers=admin, params={"drive_id": "mock", "item_id": item_id}).json()
+    return client.get("/api/knowledge-bases/browse", headers=admin, params={"drive_id": "mock", "item_id": item_id}).json()["items"]
 
 
 def test_any_link_resolves_to_the_folder(client, login, mock_dir):
@@ -61,8 +64,8 @@ def test_sync_copies_the_selection_and_follows_changes(client, login, mock_dir):
              {"item_id": archive["item_id"], "kind": "FOLDER", "mode": "EXCLUDE", "path": "/Policies/Archive"}]
     kb = client.post("/api/knowledge-bases", headers=admin, json={"name": "Risk", "library_url": LINK, "scope": scope}).json()
     assert kb["files"] == {"ADDED": 1}
-    assert storage.local_path(kb["id"], "/Policies/Credit.pdf").read_bytes() == b"credit"
-    assert not storage.local_path(kb["id"], "/Policies/Archive/Old.pdf").exists()
+    assert _staged(kb["id"], "/Policies/Credit.pdf").read_bytes() == b"credit"
+    assert not _staged(kb["id"], "/Policies/Archive/Old.pdf").exists()
 
     (mock_dir / "Policies" / "Credit.pdf").write_bytes(b"credit, longer v2")
     (mock_dir / "Policies" / "Market.pdf").write_bytes(b"market")
@@ -77,7 +80,7 @@ def test_sync_copies_the_selection_and_follows_changes(client, login, mock_dir):
     items = {i["path"]: i["status"] for i in client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json()}
     assert items["/Policies/Market 2026.pdf"] == "MODIFIED" and "/Policies/Market.pdf" not in items
     assert "/Policies/Credit.pdf" not in items and run["deleted"] == 1  # gone from SharePoint, gone from kb_item
-    assert storage.local_path(kb["id"], "/Policies/Market 2026.pdf").read_bytes() == b"market"
+    assert _staged(kb["id"], "/Policies/Market 2026.pdf").read_bytes() == b"market"
 
 
 def test_a_missing_mock_folder_fails_the_sync_cleanly(client, login, mock_dir):
@@ -90,16 +93,3 @@ def test_a_missing_mock_folder_fails_the_sync_cleanly(client, login, mock_dir):
     client.post(f"/api/knowledge-bases/{kb['id']}/sync", headers=admin)
     run = client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json()[0]
     assert run["status"] == "FAILED" and "doesn't exist" in run["error"]
-
-
-def test_a_placeholder_token_file_counts_as_no_token(client, login, monkeypatch, tmp_path):
-    placeholder = tmp_path / "sharepoint-token"
-    placeholder.write_text("# Paste the token on the line below.\n\n", encoding="utf-8")
-    monkeypatch.setattr(get_settings(), "sharepoint_mock_dir", None)
-    monkeypatch.setattr(get_settings(), "sharepoint_token_file", placeholder)
-    r = client.post("/api/knowledge-bases/resolve", headers=login("admin"), json={"url": LINK})
-    assert r.status_code == 409 and str(placeholder) in r.json()["detail"]
-    from app.knowledge_bases.token import SettingsTokenProvider
-
-    placeholder.write_text("# Paste the token on the line below.\neyJ0eXAi.real.token\n", encoding="utf-8")
-    assert SettingsTokenProvider().get() == "eyJ0eXAi.real.token"

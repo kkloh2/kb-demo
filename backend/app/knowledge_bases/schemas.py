@@ -37,11 +37,18 @@ class EntryOut(BaseModel):
     child_count: int | None
 
 
+class BrowsePageOut(BaseModel):
+    """One page of a folder; pass `next` back as ?cursor= for the next page (None: that was all)."""
+
+    items: list[EntryOut]
+    next: str | None
+
+
 class ScopeIn(BaseModel):
     item_id: str = Field(min_length=1, max_length=256)
     kind: Literal["FOLDER", "FILE"]
     mode: Literal["INCLUDE", "EXCLUDE"] = "INCLUDE"
-    path: str = Field(max_length=2048, description='In the library, e.g. "/Policies/Credit"')
+    path: str = Field(max_length=2048, description='In the library, e.g. "/Policies/Credit"; "" = the whole library (its root)')
 
 
 Schedule = Literal["MANUAL", "DAILY"]
@@ -58,6 +65,8 @@ class KbIn(BaseModel):
     sync_days: SyncDays = [0, 1, 2, 3, 4, 5, 6]
     max_file_mb: int = Field(default=100, ge=1, le=10240)
     scope: list[ScopeIn] = Field(min_length=1)
+    staging_path: str | None = Field(default=None, max_length=1024, description="Local folder the sync writes to; empty = default")
+    storage_base: str | None = Field(default=None, max_length=1024, description="Final place: folder, s3:// or hdfs://; empty = default")
 
 
 class KbPatch(BaseModel):
@@ -68,12 +77,16 @@ class KbPatch(BaseModel):
     sync_days: SyncDays | None = None
     max_file_mb: int | None = Field(default=None, ge=1, le=10240)
     scope: list[ScopeIn] | None = Field(default=None, min_length=1)
+    staging_path: str | None = Field(default=None, max_length=1024, description="Local folder the sync writes to; empty = default")
+    storage_base: str | None = Field(default=None, max_length=1024, description="Final place: folder, s3:// or hdfs://; empty = default")
 
 
 class KbOut(BaseModel):
     id: uuid.UUID
     node_id: int = Field(description="Its access node, for /api/nodes/{node_id}/grants")
     name: str
+    staging_path: str = Field(description="Local folder the sync writes to")
+    storage_base: str = Field(description="Final place (folder, s3:// or hdfs://); a file is at storage_base + its path")
     description: str
     library_url: str
     library_name: str
@@ -101,6 +114,10 @@ class KbListOut(BaseModel):
     mock: bool = Field(description="A local folder stands in for SharePoint (development)")
     timezone: str = Field(description="The clock daily syncs run on")
     items: list[KbOut]
+    staging_roots: list[str] = Field(description="Where staging paths may go; the first is the default root")
+    storage_roots: list[str] = Field(description="Where storage bases may go; the first is the default root")
+    copy_mode: str = Field(description='"manual" or "after_sync"')
+    view_from: str = Field(description='Where the file viewer reads: "staging" or "storage"')
 
 
 class ScopeOut(ScopeIn):
@@ -123,6 +140,7 @@ class ItemOut(BaseModel):
     status: str
     error: str | None
     synced_at: datetime | None
+    location: str = Field(description="Where it is in storage: storage_base + path")
     has_local_copy: bool  # a copy is on disk: it can be viewed and is in the knowledge base
 
 
@@ -148,6 +166,7 @@ class RunItemOut(BaseModel):
 
     item_id: str
     path: str
+    location: str = Field(description="Where it is in storage: storage_base + path")
     size: int | None
     status: str
     error: str | None

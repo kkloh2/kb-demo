@@ -6,6 +6,7 @@ import { Modal } from "../../components/Modal";
 import { timeAgo } from "../../lib/time";
 import { EditSetting, SETTING_TITLE, type Setting } from "./EditSetting";
 import { KbStatusPill } from "./pills";
+import { isWholeLibrary } from "./ScopePicker";
 import { SyncedContentTab } from "./SyncedContent";
 import { describeSync, zoneName } from "./SyncFields";
 import { ReportsTab, SchedulesTab } from "./SyncTabs";
@@ -15,6 +16,8 @@ type Tab = "synced" | "schedules" | "reports" | "settings";
 interface Props {
   token: string;
   kb: Kb;
+  /** A platform administrator: may change where the files are kept. */
+  isAdmin: boolean;
   notice: Message | null;
   error: string | null;
   onClearMessage: () => void;
@@ -26,7 +29,7 @@ interface Props {
 }
 
 /** One knowledge base: its items, its sync history, and (for owners) its settings. */
-export function KbDetail({ token, kb, notice, error, onClearMessage, onBack, onSync, onDelete, onSaved, onSessionEnded }: Props) {
+export function KbDetail({ token, kb, isAdmin, notice, error, onClearMessage, onBack, onSync, onDelete, onSaved, onSessionEnded }: Props) {
   const manage = kb.permissions.includes("knowledge_bases.manage");
   const [tab, setTab] = useState<Tab>("synced");
   const tabs: { key: Tab; label: string }[] = [
@@ -104,7 +107,7 @@ export function KbDetail({ token, kb, notice, error, onClearMessage, onBack, onS
             onSessionEnded={onSessionEnded} />
         )}
         {tab === "settings" && manage && (
-          <SettingsTab token={token} kb={kb} syncing={syncing} onSaved={onSaved} onDelete={onDelete}
+          <SettingsTab token={token} kb={kb} isAdmin={isAdmin} syncing={syncing} onSaved={onSaved} onDelete={onDelete}
             onSessionEnded={onSessionEnded} />
         )}
       </div>
@@ -119,6 +122,10 @@ type Row = { key: Setting | null; label: string; value: ReactNode; title?: strin
 /** "1 file, 1 folder"; "3 files, 2 folders, 1 left out" — a count, so a long selection stays one line. */
 function countScope(scope: ScopeEntry[]): string {
   const n = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
+  if (isWholeLibrary(scope)) {
+    const out = scope.filter((x) => x.mode === "EXCLUDE").length;
+    return "Whole library" + (out ? `, ${out} left out` : "");
+  }
   const inc = scope.filter((x) => x.mode === "INCLUDE");
   const folders = inc.filter((x) => x.kind === "FOLDER").length;
   const files = inc.length - folders;
@@ -129,8 +136,8 @@ function countScope(scope: ScopeEntry[]): string {
 
 /** Settings in two groups (General; Library with what's synced from it), as Setting | Value rows.
  *  Owners change one at a time in its own pop-up. */
-function SettingsTab({ token, kb, syncing, onSaved, onDelete, onSessionEnded }: {
-  token: string; kb: Kb; syncing: boolean; onSaved: (kb: Kb) => void; onDelete: () => void; onSessionEnded: (m: string) => void;
+function SettingsTab({ token, kb, isAdmin, syncing, onSaved, onDelete, onSessionEnded }: {
+  token: string; kb: Kb; isAdmin: boolean; syncing: boolean; onSaved: (kb: Kb) => void; onDelete: () => void; onSessionEnded: (m: string) => void;
 }) {
   const [editing, setEditing] = useState<Setting | null>(null);
   const general: Row[] = [
@@ -151,10 +158,14 @@ function SettingsTab({ token, kb, syncing, onSaved, onDelete, onSessionEnded }: 
     },
     { key: "content", label: "Content", value: countScope(kb.scope) },
     { key: "max_file_mb", label: "File size limit", value: `${kb.max_file_mb} MB` },
+    { key: "staging_path", label: "Staging path", value: kb.staging_path, title: kb.staging_path },
+    { key: "storage_base", label: "Storage location", value: kb.storage_base, title: kb.storage_base },
   ];
+  // Where files are kept is for platform administrators only (shown disabled to others).
+  const locked = (r: Row) => syncing || ((r.key === "staging_path" || r.key === "storage_base") && !isAdmin);
   const edit = (r: Row) =>
     r.key ? (
-      <button type="button" className="row-btn" aria-label={`Edit ${r.label.toLowerCase()}`} disabled={syncing} onClick={() => setEditing(r.key)}>
+      <button type="button" className="row-btn" aria-label={`Edit ${r.label.toLowerCase()}`} disabled={locked(r)} onClick={() => setEditing(r.key)}>
         <EditIcon />
       </button>
     ) : (

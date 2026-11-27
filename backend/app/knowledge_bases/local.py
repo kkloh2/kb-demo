@@ -73,6 +73,18 @@ class LocalLibrary:
         return Preview(drive_id=DRIVE_ID, root_item_id=ROOT_ID, library_name=LIBRARY_NAME, site_name="", web_url="",
                        folders=folders, files=len(top) - folders)
 
+    def children_page(self, drive_id: str, item_id: str, cursor: str | None = None) -> tuple[list[Entry], str | None]:
+        """Like Graph: one page of PAGE items, the cursor being where the next page starts."""
+        from app.knowledge_bases.graph import PAGE
+
+        try:
+            start = int(cursor) if cursor else 0
+        except ValueError:
+            raise GraphError(400, "That isn't the next page of this folder.") from None
+        everything = self.children(drive_id, item_id)
+        end = start + PAGE
+        return everything[start:end], (str(end) if end < len(everything) else None)
+
     def children(self, drive_id: str, item_id: str) -> list[Entry]:
         folder = self._path(item_id)
         if not folder.is_dir():

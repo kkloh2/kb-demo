@@ -25,6 +25,8 @@ export function KbCreate({
   token,
   mock,
   timezone,
+  stagingRoot,
+  storageRoot,
   onCancel,
   onCreated,
   onSessionEnded,
@@ -34,6 +36,9 @@ export function KbCreate({
   mock: boolean;
   /** The clock daily syncs run on, e.g. "Asia/Singapore". */
   timezone: string;
+  /** Default roots: an empty path means <root>/<new knowledge base id>. */
+  stagingRoot: string;
+  storageRoot: string;
   onCancel: () => void;
   onCreated: (kb: KbDetail) => void;
   onSessionEnded: (message: string) => void;
@@ -48,7 +53,7 @@ export function KbCreate({
   // Why the link didn't validate: shown under the link, like any field problem.
   const [linkError, setLinkError] = useState<{ url: string; message: string } | null>(null);
   const [scope, setScope] = useState<ScopeEntry[]>([]);
-  const [form, setForm] = useState({ name: "", description: "", max_file_mb: 100 });
+  const [form, setForm] = useState({ name: "", description: "", max_file_mb: 100, staging_path: "", storage_base: "" });
   const [sync, setSync] = useState<SyncValue>(DEFAULT_SYNC);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,7 +64,7 @@ export function KbCreate({
   };
 
   const load = useCallback(
-    (itemId: string) => browseLibrary(token, library!.drive_id, itemId),
+    (itemId: string, cursor?: string) => browseLibrary(token, library!.drive_id, itemId, cursor),
     [token, library],
   );
 
@@ -104,6 +109,8 @@ export function KbCreate({
             sync_days: sync.days,
             max_file_mb: form.max_file_mb,
             scope,
+            staging_path: form.staging_path.trim() || undefined,
+            storage_base: form.storage_base.trim() || undefined,
           }),
         );
       } catch (err) {
@@ -184,6 +191,16 @@ export function KbCreate({
                 onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
             </label>
             <SyncFields value={sync} onChange={setSync} timezone={timezone} />
+            <label className="form-field form-field--wide">
+              <span>Staging path</span>
+              <input name="staging_path" value={form.staging_path} placeholder={`${stagingRoot}/(knowledge base id)`}
+                onChange={(e) => setForm((f) => ({ ...f, staging_path: e.target.value }))} />
+            </label>
+            <label className="form-field form-field--wide">
+              <span>Storage location</span>
+              <input name="storage_base" value={form.storage_base} placeholder={`${storageRoot}/(knowledge base id)`}
+                onChange={(e) => setForm((f) => ({ ...f, storage_base: e.target.value }))} />
+            </label>
           </div>
         )}
 

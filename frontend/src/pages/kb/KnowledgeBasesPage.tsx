@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/http";
-import { deleteKb, getKb, listKbs, syncKb, type Kb, type KbDetail as KbFull } from "../../api/knowledgeBases";
+import { deleteKb, getKb, listKbs, syncKb, type Kb, type KbList as KbListData, type KbDetail as KbFull } from "../../api/knowledgeBases";
 import { Confirm, info, success, warn, type Message } from "../../components/common";
 import { TrashIcon } from "../../components/Icons";
 import { Modal } from "../../components/Modal";
@@ -17,7 +17,7 @@ const POLL_MS = 3000;
 /** The Knowledge bases module: the list, a new knowledge base, and one knowledge base. */
 export function KnowledgeBasesPage({ token, onSessionEnded }: ModulePageProps) {
   const [view, setView] = useState<View>({ name: "list" });
-  const [list, setList] = useState<{ can_create: boolean; mock: boolean; timezone: string; items: Kb[] } | null>(null);
+  const [list, setList] = useState<KbListData | null>(null);
   const [detail, setDetail] = useState<KbFull | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
@@ -88,6 +88,7 @@ export function KnowledgeBasesPage({ token, onSessionEnded }: ModulePageProps) {
         key={detail.id}
         token={token}
         kb={detail}
+        isAdmin={!!list?.can_create}
         notice={notice}
         error={error}
         onClearMessage={() => { setNotice(null); setError(null); }}
@@ -125,6 +126,8 @@ export function KnowledgeBasesPage({ token, onSessionEnded }: ModulePageProps) {
             token={token}
             mock={!!list?.mock}
             timezone={list?.timezone ?? "Asia/Singapore"}
+            stagingRoot={list?.staging_roots[0] ?? ""}
+            storageRoot={list?.storage_roots[0] ?? ""}
             onCancel={() => setCreating(false)}
             onCreated={(k) => {
               setCreating(false);

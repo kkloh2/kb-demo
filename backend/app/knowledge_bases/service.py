@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.audit import service as audit
 from app.core.errors import Conflict, InvalidRequest, NotFound
 from app.db.base import utcnow, uuid7
-from app.knowledge_bases import source, sync
+from app.knowledge_bases import source, storage, sync
 from app.knowledge_bases.graph import Graph, GraphError, Library, clean_library_url
 from app.knowledge_bases.models import KbItem, KbScope, KbStatus, KbSyncRun, KnowledgeBase, Schedule
 from app.knowledge_bases.token import TokenUnavailable
@@ -75,8 +75,16 @@ def preview(drive_id: str, graph: Graph | None = None):
     return graph_call(lambda: (graph or source.client()).preview(drive_id))
 
 
-def browse(drive_id: str, item_id: str, graph: Graph | None = None):
-    return graph_call(lambda: (graph or source.client()).children(drive_id, item_id))
+def browse(drive_id: str, item_id: str, cursor: str | None = None, graph: Graph | None = None):
+    """One page of a folder (for the picker) and an opaque cursor for the next page, or None."""
+    import base64
+
+    try:
+        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode() if cursor else None
+    except (ValueError, UnicodeDecodeError):
+        raise InvalidRequest("That isn't the next page of this folder.") from None
+    entries, nxt = graph_call(lambda: (graph or source.client()).children_page(drive_id, item_id, raw))
+    return entries, (base64.urlsafe_b64encode(nxt.encode()).decode().rstrip("=") if nxt else None)
 
 
 def require_kb(db: Session, kb_id: uuid.UUID) -> tuple[KnowledgeBase, HierarchyNode]:
@@ -104,6 +112,30 @@ def _clean(name: str, schedule: str, max_file_mb: int, scope: list[ScopeEntry]) 
     return list(seen.values())
 
 
+def _paths(db: Session, kb_id: uuid.UUID, staging_path: str | None, storage_base: str | None) -> tuple[str, str]:
+    """The knowledge base's staging path and storage base: the ones given (checked: under an allowed
+    root, not shared with or nested in another knowledge base's), else the defaults."""
+    default_staging, default_storage = storage.default_paths(kb_id)
+    try:
+        staging = storage.check_path(staging_path, staging=True) if staging_path else default_staging
+        base = storage.check_path(storage_base, staging=False) if storage_base else default_storage
+    except storage.StorageError as e:
+        raise InvalidRequest(str(e)) from None
+    for other in db.scalars(select(KnowledgeBase).where(KnowledgeBase.id != kb_id)):
+        if storage.overlaps(staging, other.staging_path):
+            raise InvalidRequest(f"That staging path overlaps another knowledge base's ({other.staging_path}).")
+        if storage.overlaps(base, other.storage_base):
+            raise InvalidRequest(f"That storage location overlaps another knowledge base's ({other.storage_base}).")
+    return staging, base
+
+
+def _check_root(scope: list[ScopeEntry], root_item_id: str) -> None:
+    """A whole-library entry (path "") must be the library's own root folder, included."""
+    for s in scope:
+        if s.path == "" and (s.item_id != root_item_id or s.kind != "FOLDER" or s.mode != "INCLUDE"):
+            raise InvalidRequest("To sync the whole library, include the library's own top folder.")
+
+
 def _set_scope(db: Session, kb_id: uuid.UUID, scope: list[ScopeEntry]) -> None:
     for row in db.scalars(select(KbScope).where(KbScope.kb_id == kb_id)):
         db.delete(row)
@@ -113,16 +145,20 @@ def _set_scope(db: Session, kb_id: uuid.UUID, scope: list[ScopeEntry]) -> None:
 
 def create(db: Session, by: User, *, name: str, description: str, library_url: str, schedule: str,
            max_file_mb: int, scope: list[ScopeEntry], sync_time: str = "02:00",
-           sync_days: list[int] | None = None, graph: Graph | None = None) -> KnowledgeBase:
+           sync_days: list[int] | None = None, staging_path: str | None = None, storage_base: str | None = None,
+           graph: Graph | None = None) -> KnowledgeBase:
     scope = _clean(name, schedule, max_file_mb, scope)
+    kb_id = uuid7()
+    staging, base = _paths(db, kb_id, staging_path, storage_base)
     library = resolve(library_url, graph)
+    _check_root(scope, library.root_item_id)
     root = access.root_node(db, SystemCode.KNOWLEDGE_BASES)
     node = HierarchyNode(system_code=root.system_code, node_type=NODE_TYPE, parent_id=root.id,
                          name=name.strip(), created_by_id=by.id)
     db.add(node)
     db.flush()
     kb = KnowledgeBase(
-        id=uuid7(), node_id=node.id, description=description.strip(), library_url=clean_library_url(library_url),
+        id=kb_id, node_id=node.id, staging_path=staging, storage_base=base, description=description.strip(), library_url=clean_library_url(library_url),
         site_name=library.site_name, library_name=library.library_name, drive_id=library.drive_id,
         root_item_id=library.root_item_id, sync_schedule=schedule, max_file_mb=max_file_mb,
         sync_time=clean_time(sync_time), sync_days=clean_days(sync_days if sync_days is not None else list(range(7))),
@@ -135,14 +171,16 @@ def create(db: Session, by: User, *, name: str, description: str, library_url: s
     access.grant(db, by, node, access.Principal(user=by), "OWNER")
     audit.record(db, "kb.created", actor_id=by.id, system_code=node.system_code, node_id=node.id,
                  target_type="knowledge_base", target_id=str(kb.id), node_name=node.name,
-                 library=kb.library_url, schedule=schedule, selected=len(scope))
+                 library=kb.library_url, schedule=schedule, selected=len(scope),
+                 staging_path=staging, storage_base=base)
     db.commit()
     return kb
 
 
 def update(db: Session, by: User, kb_id: uuid.UUID, *, name: str | None, description: str | None, schedule: str | None,
            max_file_mb: int | None, scope: list[ScopeEntry] | None, sync_time: str | None = None,
-           sync_days: list[int] | None = None) -> tuple[KnowledgeBase, bool]:
+           sync_days: list[int] | None = None,
+           staging_path: str | None = None, storage_base: str | None = None) -> tuple[KnowledgeBase, bool]:
     """Change the settings. Returns the knowledge base and whether a sync should follow (the
     selection or the size limit changed)."""
     kb, node = require_kb(db, kb_id)
@@ -150,6 +188,8 @@ def update(db: Session, by: User, kb_id: uuid.UUID, *, name: str | None, descrip
                        max_file_mb or kb.max_file_mb,
                        scope if scope is not None else [ScopeEntry(s.item_id, s.kind, s.mode, s.path) for s in
                                                         db.scalars(select(KbScope).where(KbScope.kb_id == kb_id))])
+    if scope is not None:
+        _check_root(new_scope, kb.root_item_id)
     changed: dict[str, object] = {}
     if name is not None and name.strip() != node.name:
         node.name = changed["name"] = name.strip()
@@ -163,6 +203,12 @@ def update(db: Session, by: User, kb_id: uuid.UUID, *, name: str | None, descrip
         kb.sync_days = changed["sync_days"] = clean_days(sync_days)
     if {"schedule", "sync_time", "sync_days"} & changed.keys():
         kb.next_sync_at = sync.next_sync(kb)
+    if staging_path is not None or storage_base is not None:
+        staging, base = _paths(db, kb.id, staging_path or kb.staging_path, storage_base or kb.storage_base)
+        if staging != kb.staging_path:  # the next sync downloads everything into the new place
+            kb.staging_path = changed["staging_path"] = staging
+        if base != kb.storage_base:  # files already copied stay where they are (moving them is downstream)
+            kb.storage_base = changed["storage_base"] = base
     resync = False
     if max_file_mb is not None and max_file_mb != kb.max_file_mb:
         kb.max_file_mb = changed["max_file_mb"] = max_file_mb
@@ -188,7 +234,7 @@ def delete(db: Session, by: User, kb_id: uuid.UUID) -> None:
     audit.record(db, "kb.deleted", actor_id=by.id, system_code=node.system_code, node_id=node.id,
                  target_type="knowledge_base", target_id=str(kb.id), node_name=node.name)
     db.commit()
-    sync.remove_files(kb_id)
+    sync.remove_staging(kb)
 
 
 def visible(db: Session, user: User) -> list[tuple[KnowledgeBase, HierarchyNode, frozenset[str]]]:

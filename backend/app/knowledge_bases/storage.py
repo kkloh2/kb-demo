@@ -1,190 +1,207 @@
-"""Where knowledge base files are kept: one FileStore, chosen by settings.
+"""Where a knowledge base's files live. Each knowledge base has two places:
 
-    DATAHUB_KNOWLEDGE_BASE_STORAGE=local   (default) a folder on this machine: knowledge_base_dir
-    DATAHUB_KNOWLEDGE_BASE_STORAGE=s3      an S3 (or S3-compatible) bucket     placeholder, see S3Store
-    DATAHUB_KNOWLEDGE_BASE_STORAGE=hdfs    a path on HDFS                      placeholder, see HdfsStore
+    staging_path   a local folder: the sync downloads into it and removes from it, and nothing else.
+                   It's kept as a mirror of the selection (so unchanged files aren't fetched again).
+    storage_base   the final destination: a local folder, s3://bucket/prefix or hdfs://namenode:port/path.
+                   Consumers read <storage_base>/<path in the library>.
 
-Every store keeps a file at <root> / <knowledge base id> / <path in the library>, e.g.
-s3://bucket/data-hub/knowledge-bases/0193…/Policies/Credit.pdf. The sync downloads each file to a
-local staging file first (settings.knowledge_base_staging_dir) and then hands it to put(), so
-the SharePoint client never needs to know where files end up.
+Getting files from staging to storage is a separate, downstream step ("copy to storage",
+app/knowledge_bases/copy.py): DATAHUB_KNOWLEDGE_BASE_COPY_MODE=manual (an external job or an operator
+runs it) or after_sync (Data Hub runs it after each successful sync). Every storage target is a
+placeholder for now, local included: it checks its path and answers "not available yet".
 
-To add a real S3 or HDFS store: implement the six FileStore methods in its class below and add
-its client library (e.g. boto3, pyarrow/hdfs) to pyproject.toml and requirements.txt. Nothing
-else changes.
+Both paths must sit under an allowed root (DATAHUB_KNOWLEDGE_BASE_STAGING_ROOTS and
+DATAHUB_KNOWLEDGE_BASE_STORAGE_ROOTS; the first root of each is the default for new knowledge
+bases, as <root>/<knowledge base id>), and no two knowledge bases may share or nest a path.
+
+To build a real target: implement mirror_from() and open() in its class below and add its client
+library (boto3, pyarrow…) to pyproject.toml and requirements.txt.
 """
 
+import posixpath
 import shutil
 import uuid
 from pathlib import Path
-from typing import BinaryIO, Protocol
+from typing import BinaryIO
 from urllib.parse import urlsplit
 
-from app.core.config import get_settings
+from app.core.config import BACKEND_DIR, get_settings
 
 
 class StorageError(Exception):
-    """The store can't do what was asked (not configured, not reachable, not implemented)."""
+    """A path is invalid, or a store can't do what was asked (not available, not reachable)."""
 
 
-def _parts(path: str) -> list[str]:
-    """A library path's parts, minus anything that could escape the knowledge base's folder."""
+def parts_of(path: str) -> list[str]:
+    """A library path's parts, minus anything that could escape (".", "..", empty)."""
     return [p for p in path.split("/") if p not in ("", ".", "..")]
 
 
-class FileStore(Protocol):
-    kind: str  # "local", "s3" or "hdfs"
-
-    def location(self, kb_id: uuid.UUID, path: str = "") -> str:
-        """Where a file (or the knowledge base, with no path) lives, as a path or URL. For logs."""
-
-    def put(self, kb_id: uuid.UUID, path: str, source: Path) -> None:
-        """Store a finished local file at `path`, replacing what's there. `source` is used up."""
-
-    def exists(self, kb_id: uuid.UUID, path: str) -> bool: ...
-
-    def open(self, kb_id: uuid.UUID, path: str) -> BinaryIO:
-        """Read a stored file (the caller closes it). StorageError when it isn't there."""
-
-    def delete(self, kb_id: uuid.UUID, path: str) -> None:
-        """Remove one file; fine if it's already gone."""
-
-    def delete_all(self, kb_id: uuid.UUID) -> None:
-        """Remove everything stored for the knowledge base."""
-
-    def prune(self, kb_id: uuid.UUID, folder: str) -> None:
-        """Tidy up after a folder disappeared from SharePoint (stores without folders do nothing)."""
+def join(base: str, path: str) -> str:
+    """<base>/<path in the library>, for any kind of base (folder, s3://, hdfs://)."""
+    return "/".join([base.rstrip("/"), *parts_of(path)])
 
 
-# --------------------------------------------------------------------------- local (works today)
+# --------------------------------------------------------------------------- paths: normalise, roots, overlap
 
 
-class LocalStore:
-    kind = "local"
+def _scheme(value: str) -> str:
+    s = urlsplit(value).scheme.lower()
+    return s if s in ("s3", "hdfs") else "local"
 
-    def __init__(self, root: Path):
-        self.root = Path(root)
 
-    def path(self, kb_id: uuid.UUID, path: str = "") -> Path:
-        return self.root / str(kb_id) / Path(*_parts(path)) if _parts(path) else self.root / str(kb_id)
+def normalize(value: str, *, local_only: bool = False) -> str:
+    """A path in one standard form: local folders absolute and without "." / ".." / trailing "/";
+    s3://bucket/prefix and hdfs://host:port/path likewise. StorageError when it can't be one."""
+    value = (value or "").strip()
+    if not value:
+        raise StorageError("Enter a path.")
+    kind = _scheme(value)
+    if kind == "local":
+        if "://" in value:
+            raise StorageError("Use a folder path, s3://bucket/prefix or hdfs://namenode:port/path.")
+        p = Path(value)
+        if not p.is_absolute():
+            raise StorageError("A local path must be absolute (start with /).")
+        if ".." in p.parts:
+            raise StorageError("A path can't contain '..'.")
+        return str(Path(posixpath.normpath(str(p))))
+    if local_only:
+        raise StorageError("The staging path must be a local folder.")
+    u = urlsplit(value)
+    if not u.netloc:
+        raise StorageError(f"An {kind} path needs a {'bucket' if kind == 's3' else 'namenode'}: "
+                           f"{'s3://bucket/prefix' if kind == 's3' else 'hdfs://namenode:8020/path'}.")
+    if ".." in u.path.split("/"):
+        raise StorageError("A path can't contain '..'.")
+    path = posixpath.normpath(u.path) if u.path not in ("", "/") else ""
+    return f"{kind}://{u.netloc}{path.rstrip('/') if path != '/' else ''}"
 
-    def location(self, kb_id: uuid.UUID, path: str = "") -> str:
-        return str(self.path(kb_id, path))
 
-    def put(self, kb_id: uuid.UUID, path: str, source: Path) -> None:
-        dest = self.path(kb_id, path)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(source), dest)  # a rename when staging is on the same disk
+def _within(path: str, root: str) -> bool:
+    return path == root or path.startswith(root.rstrip("/") + "/")
 
-    def exists(self, kb_id: uuid.UUID, path: str) -> bool:
-        return self.path(kb_id, path).is_file()
 
-    def open(self, kb_id: uuid.UUID, path: str) -> BinaryIO:
+def overlaps(a: str, b: str) -> bool:
+    """The same folder, or one inside the other."""
+    return _within(a, b) or _within(b, a)
+
+
+def _default_staging_root() -> str:
+    return str(BACKEND_DIR / "data" / "knowledge-bases" / "staging")
+
+
+def _default_storage_root() -> str:
+    return str(BACKEND_DIR / "data" / "knowledge-bases" / "storage")
+
+
+def staging_roots() -> list[str]:
+    return [normalize(r, local_only=True) for r in (get_settings().knowledge_base_staging_roots or [_default_staging_root()])]
+
+
+def storage_roots() -> list[str]:
+    return [normalize(r) for r in (get_settings().knowledge_base_storage_roots or [_default_storage_root()])]
+
+
+def default_paths(kb_id: uuid.UUID) -> tuple[str, str]:
+    """(staging_path, storage_base) for a new knowledge base: the first root of each + its id."""
+    return join(staging_roots()[0], str(kb_id)), join(storage_roots()[0], str(kb_id))
+
+
+def check_path(value: str, *, staging: bool) -> str:
+    """Normalise a staging path or storage base and make sure it's under an allowed root."""
+    path = normalize(value, local_only=staging)
+    roots = staging_roots() if staging else storage_roots()
+    if not any(_within(path, r) and path != r for r in roots):
+        which = "staging" if staging else "storage"
+        raise StorageError(f"The {which} path must be inside one of: {', '.join(roots)}.")
+    return path
+
+
+# --------------------------------------------------------------------------- staging (local, working)
+
+
+class StagingArea:
+    """A knowledge base's local staging folder: <staging_path>/<path in the library>."""
+
+    def __init__(self, staging_path: str):
+        self.root = Path(staging_path)
+
+    def path(self, path: str = "") -> Path:
+        return self.root.joinpath(*parts_of(path))
+
+    def exists(self, path: str) -> bool:
+        return self.path(path).is_file()
+
+    def open(self, path: str) -> BinaryIO:
         try:
-            return open(self.path(kb_id, path), "rb")
+            return open(self.path(path), "rb")
         except OSError:
-            raise StorageError("That file has no stored copy.") from None
+            raise StorageError("That file isn't in staging.") from None
 
-    def delete(self, kb_id: uuid.UUID, path: str) -> None:
-        self.path(kb_id, path).unlink(missing_ok=True)
+    def delete(self, path: str) -> None:
+        self.path(path).unlink(missing_ok=True)
 
-    def delete_all(self, kb_id: uuid.UUID) -> None:
-        shutil.rmtree(self.path(kb_id), ignore_errors=True)
-
-    def prune(self, kb_id: uuid.UUID, folder: str) -> None:
-        """Remove the folder and its parents while they're empty (never the knowledge base's own)."""
-        top = self.path(kb_id)
-        d = self.path(kb_id, folder)
-        while d != top and top in d.parents and d.is_dir() and not any(d.iterdir()):
+    def prune(self, folder: str) -> None:
+        """Remove the folder and its parents while they're empty (never the staging folder itself)."""
+        d = self.path(folder)
+        while d != self.root and self.root in d.parents and d.is_dir() and not any(d.iterdir()):
             d.rmdir()
             d = d.parent
 
+    def delete_all(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
 
-# --------------------------------------------------------------------------- shared storage (placeholders)
+
+# --------------------------------------------------------------------------- storage targets (placeholders)
 
 
-class _NotYet:
-    """A configured store that isn't built yet: every operation fails with a clear message, so a
-    sync ends FAILED saying so instead of writing somewhere unexpected."""
+class StorageTarget:
+    """A final destination. Placeholder: every operation answers "not available yet", so nothing is
+    written or read anywhere unexpected until a real implementation is added here."""
 
     kind = ""
-    url = ""
 
-    def _todo(self, *_args, **_kwargs):
-        raise StorageError(
-            f"Knowledge base storage '{self.kind}' ({self.url}) isn't available yet. "
-            "Set DATAHUB_KNOWLEDGE_BASE_STORAGE=local, or implement it in app/knowledge_bases/storage.py."
-        )
+    def __init__(self, base: str):
+        self.base = base
 
-    def location(self, kb_id: uuid.UUID, path: str = "") -> str:
-        return "/".join([self.url.rstrip("/"), str(kb_id), *_parts(path)])
+    def location(self, path: str) -> str:
+        return join(self.base, path)
 
-    put = exists = open = delete = delete_all = _todo
+    def _not_yet(self, what: str):
+        raise StorageError(f"{what} {self.kind} storage ({self.base}) isn't available yet.")
 
-    def prune(self, kb_id: uuid.UUID, folder: str) -> None:
-        pass  # object stores and HDFS paths need no folder tidying
+    def mirror_from(self, staging: StagingArea) -> None:
+        """Make the storage base match the staging folder: copy new and changed files, remove gone ones."""
+        self._not_yet("Copying to")
+
+    def open(self, path: str) -> BinaryIO:
+        self._not_yet("Reading from")
 
 
-class S3Store(_NotYet):
-    """S3 or an S3-compatible store (MinIO, Ceph…). URL: s3://bucket/prefix.
+class LocalTarget(StorageTarget):
+    """A folder on this machine or a mounted share. To build: shutil copy of changed files
+    (compare size and mtime), delete what's not in staging."""
 
-    To build: boto3 client from settings.s3_endpoint_url / s3_region; credentials from the
-    usual AWS chain (environment, profile or instance role), never from Data Hub settings.
-    put = upload_file(source, bucket, key) then unlink source; exists = head_object; open =
-    get_object()["Body"]; delete = delete_object; delete_all = list + delete_objects on the
-    knowledge base's prefix; keys are <prefix>/<kb id>/<path>."""
+    kind = "local"
+
+
+class S3Target(StorageTarget):
+    """s3://bucket/prefix (or an S3-compatible store, settings.s3_endpoint_url / s3_region).
+    To build: boto3; credentials from the usual AWS chain, never from Data Hub settings.
+    mirror_from = upload new/changed objects (compare size + ETag/mtime), delete gone keys;
+    open = get_object()["Body"]."""
 
     kind = "s3"
 
-    def __init__(self, url: str, endpoint_url: str = "", region: str = ""):
-        parts = urlsplit(url)
-        if parts.scheme != "s3" or not parts.netloc:
-            raise StorageError("DATAHUB_KNOWLEDGE_BASE_STORAGE_URL must look like s3://bucket/prefix for S3 storage.")
-        self.url, self.bucket, self.prefix = url, parts.netloc, parts.path.strip("/")
-        self.endpoint_url, self.region = endpoint_url, region
 
-
-class HdfsStore(_NotYet):
-    """HDFS. URL: hdfs://namenode:8020/path.
-
-    To build: pyarrow.fs.HadoopFileSystem (or WebHDFS) as settings.hdfs_user. put =
-    copy_file to <path>/<kb id>/<library path> (create_dir parents) then unlink source;
-    exists = get_file_info; open = open_input_stream; delete = delete_file; delete_all =
-    delete_dir; prune = delete the folder when empty (optional)."""
+class HdfsTarget(StorageTarget):
+    """hdfs://namenode:port/path, as settings.hdfs_user. To build: pyarrow.fs.HadoopFileSystem
+    (or WebHDFS): copy new/changed files, delete gone ones; open = open_input_stream."""
 
     kind = "hdfs"
 
-    def __init__(self, url: str, user: str = ""):
-        parts = urlsplit(url)
-        if parts.scheme != "hdfs" or not parts.netloc:
-            raise StorageError("DATAHUB_KNOWLEDGE_BASE_STORAGE_URL must look like hdfs://namenode:8020/path for HDFS storage.")
-        self.url, self.namenode, self.base_path, self.user = url, parts.netloc, parts.path or "/", user
 
-
-# --------------------------------------------------------------------------- the one in use
-
-
-def file_store() -> FileStore:
-    """The store settings choose."""
-    s = get_settings()
-    if s.knowledge_base_storage == "s3":
-        return S3Store(s.knowledge_base_storage_url, s.s3_endpoint_url, s.s3_region)
-    if s.knowledge_base_storage == "hdfs":
-        return HdfsStore(s.knowledge_base_storage_url, s.hdfs_user)
-    return LocalStore(s.knowledge_base_dir)
-
-
-def staging_file(kb_id: uuid.UUID) -> Path:
-    """A fresh local file to download into before put()."""
-    folder = get_settings().knowledge_base_staging_dir / str(kb_id)
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder / f"{uuid.uuid4().hex}.part"
-
-
-# For local storage only (tests and tools): where a file sits on this machine.
-def local_root(kb_id: uuid.UUID) -> Path:
-    return LocalStore(get_settings().knowledge_base_dir).path(kb_id)
-
-
-def local_path(kb_id: uuid.UUID, path: str) -> Path:
-    return LocalStore(get_settings().knowledge_base_dir).path(kb_id, path)
+def target_for(storage_base: str) -> StorageTarget:
+    kind = _scheme(storage_base)
+    return {"s3": S3Target, "hdfs": HdfsTarget}.get(kind, LocalTarget)(storage_base)

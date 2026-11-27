@@ -8,7 +8,7 @@ import { TextArea } from "../../components/TextArea";
 import { ScopePicker } from "./ScopePicker";
 import { SyncFields, type SyncValue } from "./SyncFields";
 
-export type Setting = "name" | "description" | "max_file_mb" | "sync" | "content";
+export type Setting = "name" | "description" | "max_file_mb" | "sync" | "content" | "staging_path" | "storage_base";
 
 export const SETTING_TITLE: Record<Setting, string> = {
   name: "Edit name",
@@ -16,6 +16,8 @@ export const SETTING_TITLE: Record<Setting, string> = {
   max_file_mb: "Edit file size limit",
   sync: "Edit sync schedule",
   content: "Edit content",
+  staging_path: "Edit staging path",
+  storage_base: "Edit storage location",
 };
 
 /** The pop-up form for one setting of a knowledge base (Cancel / Save); saves just that field. */
@@ -27,9 +29,11 @@ export function EditSetting({ token, kb, setting, onCancel, onSaved, onSessionEn
   const [limit, setLimit] = useState(kb.max_file_mb);
   const [sync, setSync] = useState<SyncValue>({ schedule: kb.sync_schedule, time: kb.sync_time, days: kb.sync_days });
   const [scope, setScope] = useState<ScopeEntry[]>(kb.scope);
+  const [stagingPath, setStagingPath] = useState(kb.staging_path);
+  const [storageBase, setStorageBase] = useState(kb.storage_base);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const load = useCallback((itemId: string) => browseKb(token, kb.id, itemId), [token, kb.id]);
+  const load = useCallback((itemId: string, cursor?: string) => browseKb(token, kb.id, itemId, cursor), [token, kb.id]);
 
   const changed = {
     name: name !== kb.name,
@@ -37,6 +41,8 @@ export function EditSetting({ token, kb, setting, onCancel, onSaved, onSessionEn
     max_file_mb: limit !== kb.max_file_mb,
     sync: sync.schedule !== kb.sync_schedule || sync.time !== kb.sync_time || sync.days.join() !== kb.sync_days.join(),
     content: JSON.stringify(sortScope(scope)) !== JSON.stringify(sortScope(kb.scope)),
+    staging_path: stagingPath.trim() !== kb.staging_path,
+    storage_base: storageBase.trim() !== kb.storage_base,
   }[setting];
 
   async function save(e: FormEvent) {
@@ -49,6 +55,8 @@ export function EditSetting({ token, kb, setting, onCancel, onSaved, onSessionEn
       max_file_mb: { max_file_mb: limit },
       sync: { sync_schedule: sync.schedule, sync_time: sync.time, sync_days: sync.days },
       content: { scope },
+      staging_path: { staging_path: stagingPath.trim() },
+      storage_base: { storage_base: storageBase.trim() },
     }[setting];
     try {
       onSaved(await updateKb(token, kb.id, body));
@@ -88,6 +96,24 @@ export function EditSetting({ token, kb, setting, onCancel, onSaved, onSessionEn
               <input name="max_file_mb" type="number" min={1} max={10240} value={limit} required autoFocus
                 onChange={(e) => setLimit(Number(e.target.value))} />
               <FieldError name="max_file_mb" />
+            </label>
+          </div>
+        )}
+        {setting === "staging_path" && (
+          <div className="form-grid form-grid--single">
+            <label className="form-field">
+              <span>Staging path</span>
+              <input name="staging_path" value={stagingPath} required autoFocus onChange={(e) => setStagingPath(e.target.value)} />
+              <FieldError name="staging_path" />
+            </label>
+          </div>
+        )}
+        {setting === "storage_base" && (
+          <div className="form-grid form-grid--single">
+            <label className="form-field">
+              <span>Storage location</span>
+              <input name="storage_base" value={storageBase} required autoFocus onChange={(e) => setStorageBase(e.target.value)} />
+              <FieldError name="storage_base" />
             </label>
           </div>
         )}

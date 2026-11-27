@@ -17,7 +17,7 @@ from tests.knowledge_bases.fake_graph import LIBRARY_URL, FakeGraph, FakeTokens
 
 @pytest.fixture
 def fake(client, monkeypatch):
-    shutil.rmtree(get_settings().knowledge_base_dir, ignore_errors=True)  # ids repeat after each reset
+    shutil.rmtree(storage.staging_roots()[0], ignore_errors=True)  # ids repeat after each reset
     f = FakeGraph().start()
     f.add("/Policies/Credit.pdf", b"credit v1")
     f.add("/Policies/Market.pdf", b"market v1")
@@ -62,7 +62,8 @@ def _statuses(client, admin, kb_id):
 
 
 def _local(kb_id, path):
-    return storage.local_path(kb_id, path)
+    """Where the sync put a file: the knowledge base's (default) staging path + its path."""
+    return storage.StagingArea(storage.default_paths(kb_id)[0]).path(path)
 
 
 def _sync(client, admin, kb_id):
@@ -73,15 +74,42 @@ def _sync(client, admin, kb_id):
 # --------------------------------------------------------------------------- creating
 
 
-def test_resolve_and_browse_a_library(client, login, fake):
+def _pages(client, admin, drive_id, item_id):
+    """Every page of a folder, as the picker loads them: [[names of page 1], [page 2], …]."""
+    pages, cursor = [], None
+    while True:
+        params = {"drive_id": drive_id, "item_id": item_id, **({"cursor": cursor} if cursor else {})}
+        r = client.get("/api/knowledge-bases/browse", headers=admin, params=params)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        pages.append([(e["name"], e["kind"]) for e in body["items"]])
+        cursor = body["next"]
+        if cursor is None:
+            return pages
+
+
+def test_resolve_and_browse_a_library_one_page_at_a_time(client, login, fake):
     admin = login("admin")
     lib = client.post("/api/knowledge-bases/resolve", headers=admin, json={"url": LIBRARY_URL + "/Forms/AllItems.aspx"}).json()
     assert (lib["library_name"], lib["site_name"], lib["root_item_id"]) == ("Documents", "Group Risk", "root")
-    top = client.get("/api/knowledge-bases/browse", headers=admin, params={"drive_id": lib["drive_id"], "item_id": "root"}).json()
-    assert [(e["name"], e["kind"]) for e in top] == [("Committee", "FOLDER"), ("Drafts", "FOLDER"), ("Policies", "FOLDER")]
-    policies = client.get("/api/knowledge-bases/browse", headers=admin,
-                          params={"drive_id": lib["drive_id"], "item_id": fake.find("/Policies")}).json()
-    assert [e["name"] for e in policies] == ["Archive", "Credit.pdf", "Liquidity.pdf", "Market.pdf"]  # folders first
+    top = _pages(client, admin, lib["drive_id"], "root")  # the fake serves two per page
+    assert top == [[("Committee", "FOLDER"), ("Drafts", "FOLDER")], [("Policies", "FOLDER")]]
+    policies = _pages(client, admin, lib["drive_id"], fake.find("/Policies"))
+    assert [name for page in policies for name, _ in page] == ["Archive", "Credit.pdf", "Liquidity.pdf", "Market.pdf"]
+    assert len(policies) == 2  # only that folder, nothing below it
+
+
+def test_a_cursor_only_ever_leads_to_the_next_page_of_the_same_folder(client, login, fake):
+    import base64
+
+    admin = login("admin")
+    first = client.get("/api/knowledge-bases/browse", headers=admin, params={"drive_id": "drive-1", "item_id": "root"}).json()
+    other = {"drive_id": "drive-1", "item_id": fake.find("/Policies"), "cursor": first["next"]}  # another folder
+    evil = base64.urlsafe_b64encode(b"https://evil.example/drives/drive-1/items/root/children?page=2").decode()
+    for params in (other, {"drive_id": "drive-1", "item_id": "root", "cursor": evil},
+                   {"drive_id": "drive-1", "item_id": "root", "cursor": "%%%not-a-cursor"}):
+        r = client.get("/api/knowledge-bases/browse", headers=admin, params=params)
+        assert r.status_code == 422 and "next page of this folder" in r.json()["detail"], params
 
 
 def test_preview_a_library_by_its_drive_id(client, login, fake):
@@ -234,6 +262,28 @@ def test_deselecting_deletes_the_local_copies(client, login, fake):
     assert not _local(kb["id"], "/Policies/Archive").exists()
 
 
+def test_the_whole_library_takes_everything_including_new_top_level_items(client, login, fake):
+    admin = login("admin")
+    whole = {"item_id": "root", "kind": "FOLDER", "mode": "INCLUDE", "path": ""}
+    body = {"name": "Everything", "library_url": LIBRARY_URL, "scope": [whole, *_scope(fake, ("-", "/Drafts"))]}
+    kb = client.post("/api/knowledge-bases", headers=admin, json=body).json()
+    s = _statuses(client, admin, kb["id"])
+    assert "/Policies/Credit.pdf" in s and "/Committee/Terms.docx" in s and "/Policies/Archive/Old.pdf" in s
+    assert not any(p.startswith("/Drafts/") for p in s)  # left out under the whole library
+    fake.add("/Board/Charter.pdf", b"charter")  # a new top-level folder ...
+    fake.add("/Readme.txt", b"readme")  # ... and a new top-level file
+    _sync(client, admin, kb["id"])
+    s = _statuses(client, admin, kb["id"])
+    assert (s["/Board/Charter.pdf"], s["/Readme.txt"]) == ("ADDED", "ADDED")
+
+
+def test_a_whole_library_entry_must_be_the_root(client, login, fake):
+    admin = login("admin")
+    wrong = {"item_id": fake.find("/Policies"), "kind": "FOLDER", "mode": "INCLUDE", "path": ""}
+    r = client.post("/api/knowledge-bases", headers=admin, json={"name": "X", "library_url": LIBRARY_URL, "scope": [wrong]})
+    assert r.status_code == 422 and "whole library" in r.json()["detail"]
+
+
 def test_a_picked_file_that_disappears_stays_selected_and_comes_back(client, login, fake):
     admin = login("admin")
     kb = _create(client, admin, fake, ("+", "/Committee/Terms.docx"))
@@ -287,10 +337,11 @@ def test_an_unreachable_library_fails_the_sync(client, login, fake):
     fake.start()  # so the fixture can stop it
 
 
-def test_no_token_configured(client, login, fake, monkeypatch):
-    monkeypatch.setattr(token, "_provider", token.SettingsTokenProvider())
+def test_no_sign_in_configured(client, login, fake, monkeypatch):
+    monkeypatch.setattr(token, "_provider", token.CertificateTokenProvider())
+    monkeypatch.setattr(get_settings(), "sharepoint_tenant_id", "")
     r = client.post("/api/knowledge-bases/resolve", headers=login("admin"), json={"url": LIBRARY_URL})
-    assert r.status_code == 409 and "token" in r.json()["detail"]
+    assert r.status_code == 409 and "DATAHUB_SHAREPOINT_TENANT_ID" in r.json()["detail"]
 
 
 # --------------------------------------------------------------------------- schedule
@@ -342,9 +393,9 @@ def test_the_creator_owns_it_and_a_viewer_can_only_look(client, login, fake):
 def test_deleting_removes_it_and_its_files(client, login, fake):
     admin = login("admin")
     kb = _create(client, admin, fake, ("+", "/Policies"))
-    assert storage.local_root(kb["id"]).exists()
+    assert _local(kb["id"], "").exists()
     assert client.delete(f"/api/knowledge-bases/{kb['id']}", headers=admin).status_code == 204
-    assert not storage.local_root(kb["id"]).exists()
+    assert not _local(kb["id"], "").exists()
     assert client.get(f"/api/knowledge-bases/{kb['id']}", headers=admin).status_code == 404
     assert client.get("/api/knowledge-bases", headers=admin).json()["items"] == []
 
@@ -376,7 +427,7 @@ def test_knowledge_bases_and_syncs_have_uuid7_ids(client, login, fake):
     for value in (kb["id"], run["id"]):
         assert uuid.UUID(value).version == 7
     assert isinstance(kb["node_id"], int)  # its access node keeps a plain id
-    assert storage.local_root(uuid.UUID(kb["id"])).name == kb["id"]  # files live under the UUID
+    assert kb["staging_path"].endswith("/" + kb["id"]) and kb["storage_base"].endswith("/" + kb["id"])  # default paths
     assert _local(kb["id"], "/Policies/Credit.pdf").exists()
     assert client.get(f"/api/knowledge-bases/{kb['id']}/runs/{run['id']}", headers=admin).status_code == 200
     for malformed in ("123", "not-a-uuid"):  # not a UUID at all: a bad request
@@ -384,8 +435,9 @@ def test_knowledge_bases_and_syncs_have_uuid7_ids(client, login, fake):
     assert client.get(f"/api/knowledge-bases/{uuid.uuid4()}", headers=admin).status_code == 404  # no such one
 
 
-def test_local_paths_cannot_escape_the_knowledge_base(tmp_path):
-    assert storage.local_path(7, "/../../etc/passwd") == storage.local_root(7) / "etc" / "passwd"
+def test_staged_paths_cannot_escape_the_staging_folder(tmp_path):
+    area = storage.StagingArea(str(tmp_path / "kb"))
+    assert area.path("/../../etc/passwd") == tmp_path / "kb" / "etc" / "passwd"
 
 
 # --------------------------------------------------------------------------- daily schedule

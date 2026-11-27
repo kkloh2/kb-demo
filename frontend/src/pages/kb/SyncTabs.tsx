@@ -420,10 +420,10 @@ function ItemsPanel({ run, items, error, kbName }: { run: Run; items: ReportItem
   function download() {
     const cell = (v: string | number | null) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const lines = [
-      ["Name", "Path", "Status", "Error message", "Size (bytes)"].map(cell).join(","),
+      ["Name", "Path", "Location", "Status", "Error message", "Size (bytes)"].map(cell).join(","),
       ...sorted.map((i) => {
         const cut = i.path.lastIndexOf("/");
-        return [i.path.slice(cut + 1), i.path.slice(0, cut) || "/",
+        return [i.path.slice(cut + 1), i.path.slice(0, cut) || "/", i.location,
           itemLabel(i.status), i.error, i.size].map(cell).join(",");
       }),
     ];

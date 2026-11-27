@@ -60,26 +60,32 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:5173"]
 
-    # Knowledge bases: SharePoint document libraries synced into local storage through Microsoft Graph.
-    # Where synced files are kept (app/knowledge_bases/storage.py): "local" (knowledge_base_dir, the
-    # default), or shared storage "s3" / "hdfs" at knowledge_base_storage_url (placeholders for now).
-    knowledge_base_storage: Literal["local", "s3", "hdfs"] = "local"
-    knowledge_base_dir: Path = BACKEND_DIR / "data" / "knowledge-bases"
-    knowledge_base_storage_url: str = ""  # s3://bucket/prefix  or  hdfs://namenode:8020/path
+    # Knowledge bases: SharePoint document libraries synced through Microsoft Graph. Each knowledge base
+    # has a local staging path (the sync writes only there) and a storage base (the final place:
+    # a folder, s3://bucket/prefix or hdfs://namenode:port/path); see app/knowledge_bases/storage.py.
+    # Allowed roots for each; the first is the default for new knowledge bases (<root>/<id>).
+    # Empty = backend/data/knowledge-bases/staging and …/storage.
+    knowledge_base_staging_roots: list[str] = []
+    knowledge_base_storage_roots: list[str] = []
+    # Copying staging to storage is a separate step: "manual" (an external job or an operator runs
+    # it) or "after_sync" (Data Hub runs it after each successful sync). Placeholders for now.
+    knowledge_base_copy_mode: Literal["manual", "after_sync"] = "manual"
+    # Where the in-app file viewer reads: "staging" (local) or "storage" (storage base + path).
+    knowledge_base_view_from: Literal["staging", "storage"] = "staging"
     s3_endpoint_url: str = ""  # only for S3-compatible stores (MinIO…); empty = AWS
     s3_region: str = ""
     hdfs_user: str = ""
-    # Downloads land here first, then go to the store (keep it on fast local disk).
-    knowledge_base_staging_dir: Path = BACKEND_DIR / "data" / "staging"
     graph_base_url: str = "https://graph.microsoft.com/v1.0"
-    # The bearer token for Graph (a service account's). Data Hub reads it before every sync and again
-    # after a 401, and never stores it in the database. Either a file or the token itself; see
-    # app/knowledge_bases/token.py. The file is either the token on a line, or an MSAL token cache
-    # (JSON: Account, AccessToken, RefreshToken, AppMetadata), whose Graph access token is used
-    # until it expires (no renewal for now: replace the file then).
-    sharepoint_token_file: Path | None = None
-    sharepoint_token: str = ""
-    sharepoint_account: str = ""  # which account in an MSAL cache (its username); empty = the only one
+    # SharePoint access: Data Hub signs in to Microsoft Graph as an app with a certificate
+    # (msal.ConfidentialClientApplication; see app/knowledge_bases/token.py).
+    sharepoint_tenant_id: str = ""
+    sharepoint_client_id: str = ""  # the app registration's application (client) id
+    sharepoint_private_key_file: Path | None = None  # PEM private key
+    sharepoint_certificate_file: Path | None = None  # the certificate (.crt, PEM); its thumbprint is worked out from it
+    sharepoint_key_passphrase: str = ""  # only if the private key is encrypted
+    sharepoint_send_certificate: bool = False  # send the certificate too (subject name/issuer auth)
+    sharepoint_authority_host: str = "https://login.microsoftonline.com"
+    sharepoint_scope: str = "https://graph.microsoft.com/.default"
     # Development without SharePoint: a local folder stands in for every document library. Any
     # valid link then resolves to it, and syncs copy from it; no Graph call and no token is needed.
     sharepoint_mock_dir: Path | None = None

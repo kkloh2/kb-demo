@@ -43,6 +43,8 @@ export interface ScopeEntry {
 export interface Kb {
   id: string; // UUIDv7
   node_id: number; // its access node (for /api/nodes/{node_id}/grants)
+  staging_path: string; // local folder the sync writes to
+  storage_base: string; // final place (folder, s3://, hdfs://); a file is at storage_base + its path
   name: string;
   description: string;
   library_url: string;
@@ -82,6 +84,7 @@ export interface Item {
   status: ItemStatus;
   error: string | null;
   synced_at: string | null;
+  location: string; // where it is in storage: storage_base + path
   has_local_copy: boolean; // a copy is in Data Hub: it can be viewed
 }
 
@@ -103,7 +106,7 @@ export interface Run {
 }
 
 export interface RunDetail extends Run {
-  items: { item_id: string; path: string; size: number | null; status: ItemStatus; error: string | null }[]; // files only
+  items: { item_id: string; path: string; location: string; size: number | null; status: ItemStatus; error: string | null }[]; // files only
 }
 
 export interface KbIn {
@@ -115,24 +118,45 @@ export interface KbIn {
   sync_days: number[];
   max_file_mb: number;
   scope: ScopeEntry[];
+  staging_path?: string; // empty = the default (<first staging root>/<id>)
+  storage_base?: string;
+}
+
+export interface KbList {
+  can_create: boolean; // a platform administrator: may also set where files are kept
+  mock: boolean;
+  timezone: string;
+  staging_roots: string[]; // allowed; the first is the default
+  storage_roots: string[];
+  copy_mode: "manual" | "after_sync";
+  view_from: "staging" | "storage";
+  items: Kb[];
 }
 
 const json = (body: unknown) => JSON.stringify(body);
 const q = (params: Record<string, string>) => new URLSearchParams(params).toString();
 
-export const listKbs = (t: string) => api<{ can_create: boolean; mock: boolean; timezone: string; items: Kb[] }>(t, "/knowledge-bases");
+export const listKbs = (t: string) => api<KbList>(t, "/knowledge-bases");
 export const resolveLibrary = (t: string, url: string) =>
   api<Library>(t, "/knowledge-bases/resolve", { method: "POST", body: json({ url }) });
 export const previewLibrary = (t: string, driveId: string) =>
   api<Preview>(t, `/knowledge-bases/preview?${q({ drive_id: driveId })}`);
-export const browseLibrary = (t: string, driveId: string, itemId: string) =>
-  api<Entry[]>(t, `/knowledge-bases/browse?${q({ drive_id: driveId, item_id: itemId })}`);
+/** One page of a folder; `next` is the cursor for the following page (null: that was all). */
+export interface BrowsePage {
+  items: Entry[];
+  next: string | null;
+}
+
+const withCursor = (params: Record<string, string>, cursor?: string) => q(cursor ? { ...params, cursor } : params);
+
+export const browseLibrary = (t: string, driveId: string, itemId: string, cursor?: string) =>
+  api<BrowsePage>(t, `/knowledge-bases/browse?${withCursor({ drive_id: driveId, item_id: itemId }, cursor)}`);
 export const createKb = (t: string, body: KbIn) =>
   api<KbDetail>(t, "/knowledge-bases", { method: "POST", body: json(body) });
 
 export const getKb = (t: string, id: string) => api<KbDetail>(t, `/knowledge-bases/${id}`);
-export const browseKb = (t: string, id: string, itemId: string) =>
-  api<Entry[]>(t, `/knowledge-bases/${id}/browse?${q({ item_id: itemId })}`);
+export const browseKb = (t: string, id: string, itemId: string, cursor?: string) =>
+  api<BrowsePage>(t, `/knowledge-bases/${id}/browse?${withCursor({ item_id: itemId }, cursor)}`);
 export const updateKb = (t: string, id: string, body: Partial<Omit<KbIn, "library_url">>) =>
   api<KbDetail>(t, `/knowledge-bases/${id}`, { method: "PATCH", body: json(body) });
 export const deleteKb = (t: string, id: string) => api<void>(t, `/knowledge-bases/${id}`, { method: "DELETE" });

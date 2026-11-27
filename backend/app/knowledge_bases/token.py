@@ -1,28 +1,25 @@
-"""Where the Microsoft Graph bearer token comes from.
+"""The Microsoft Graph token: Data Hub signs in as an app with a certificate (MSAL client credentials).
 
-Data Hub asks the provider before every sync and again (refresh=True) after Graph answers 401.
-Tokens are never stored in the database.
+    msal.ConfidentialClientApplication(
+        client_id, authority=<authority host>/<tenant id>,
+        client_credential={"private_key": <PEM key>, "thumbprint": <SHA-1 of the certificate>,
+                           "passphrase": <if the key is encrypted>,
+                           "public_certificate": <the certificate, only for subject name/issuer auth>})
+    .acquire_token_for_client(scopes=["https://graph.microsoft.com/.default"])
 
-The default provider reads settings.sharepoint_token_file on every call, in one of two formats:
+Settings (DATAHUB_…): SHAREPOINT_TENANT_ID, SHAREPOINT_CLIENT_ID, SHAREPOINT_PRIVATE_KEY_FILE (PEM),
+SHAREPOINT_CERTIFICATE_FILE (.crt / PEM; its thumbprint is worked out from it), and optionally
+SHAREPOINT_KEY_PASSPHRASE, SHAREPOINT_SEND_CERTIFICATE, SHAREPOINT_AUTHORITY_HOST, SHAREPOINT_SCOPE.
 
-  1. Plain text: the access token on its own line ("#" lines are notes). Something else keeps the
-     file fresh (a sidecar, a cron job).
-
-  2. An MSAL token cache (JSON), as written by Microsoft's sign-in tools:
-         {"Account": {...}, "AccessToken": {...}, "RefreshToken": {...}, "IdToken": {...},
-          "AppMetadata": {...}}
-     Data Hub picks the account (settings.sharepoint_account, or the only one) and uses its Graph
-     access token until it expires. It doesn't renew it (for now): when it has expired, syncs
-     fail saying so, and someone replaces the file with a fresh one. The file is only read.
-
-Without a file, settings.sharepoint_token (DATAHUB_SHAREPOINT_TOKEN) is used as is. Production
-can plug in another source with set_token_provider().
+The key and certificate are read once and checked (they belong together, the certificate hasn't
+expired). MSAL keeps the token in memory and asks Microsoft again when it's about to expire. When
+Graph answers 401, get(refresh=True) starts over with an empty cache, so a new token is fetched.
+Nothing is written to disk. Tests and other sources can plug in with set_token_provider().
 """
 
-import json
-import time
+import threading
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Protocol
 
 from app.core.config import get_settings
 
@@ -35,95 +32,92 @@ class TokenProvider(Protocol):
     def get(self, refresh: bool = False) -> str: ...
 
 
-# --------------------------------------------------------------------------- MSAL token cache
+def _read(path, what: str) -> bytes:
+    if path is None:
+        raise TokenUnavailable(f"SharePoint sign-in isn't configured: set DATAHUB_SHAREPOINT_{what}_FILE.")
+    try:
+        return path.read_bytes()
+    except OSError as e:
+        raise TokenUnavailable(f"Can't read the SharePoint {what.lower().replace('_', ' ')} file {path}: {e.strerror}.") from None
 
 
-def _scopes(target: str) -> set[str]:
-    return {s.lower() for s in target.split()}
+def load_credential() -> dict:
+    """The client_credential for MSAL, from the key and certificate files, checked."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+
+    s = get_settings()
+    key_pem = _read(s.sharepoint_private_key_file, "PRIVATE_KEY")
+    cert_pem = _read(s.sharepoint_certificate_file, "CERTIFICATE")
+    passphrase = s.sharepoint_key_passphrase.encode() if s.sharepoint_key_passphrase else None
+    try:
+        key = serialization.load_pem_private_key(key_pem, password=passphrase)
+    except TypeError:
+        raise TokenUnavailable("The SharePoint private key is encrypted: set DATAHUB_SHAREPOINT_KEY_PASSPHRASE.") from None
+    except ValueError:
+        raise TokenUnavailable("The SharePoint private key isn't a PEM key, or the passphrase is wrong.") from None
+    try:
+        cert = x509.load_pem_x509_certificate(cert_pem)
+    except ValueError:
+        raise TokenUnavailable("The SharePoint certificate file isn't a PEM certificate (.crt).") from None
+    if cert.public_key().public_numbers() != key.public_key().public_numbers():
+        raise TokenUnavailable("The SharePoint certificate doesn't belong to the private key.")
+    if cert.not_valid_after_utc <= datetime.now(UTC):
+        raise TokenUnavailable(f"The SharePoint certificate expired on {cert.not_valid_after_utc:%d %b %Y}.")
+    credential = {
+        "private_key": key_pem.decode("utf-8"),
+        "thumbprint": cert.fingerprint(hashes.SHA1()).hex().upper(),  # what Azure lists for the certificate
+    }
+    if s.sharepoint_key_passphrase:
+        credential["passphrase"] = s.sharepoint_key_passphrase
+    if s.sharepoint_send_certificate:  # subject name/issuer auth: send the certificate itself (x5c)
+        credential["public_certificate"] = cert_pem.decode("utf-8")
+    return credential
 
 
-def _is_graph(target: str) -> bool:
-    return any("graph.microsoft.com" in s for s in _scopes(target))
+class CertificateTokenProvider:
+    """App-only Graph tokens from msal.ConfidentialClientApplication with a certificate."""
 
+    def __init__(self):
+        self._app = None
+        self._lock = threading.Lock()  # syncs run in threads
 
-class MsalCache:
-    """An MSAL token cache file, read only: pick the account and its Graph access token."""
+    def _application(self):
+        import msal
 
-    def __init__(self, data: dict[str, Any]):
-        self.data = data
-        for section in ("Account", "AccessToken", "RefreshToken", "IdToken", "AppMetadata"):
-            self.data.setdefault(section, {})
-
-    def account(self) -> dict[str, Any]:
-        accounts = list(self.data["Account"].values())
-        wanted = get_settings().sharepoint_account.strip().lower()
-        if wanted:
-            found = [a for a in accounts if a.get("username", "").lower() == wanted]
-            if not found:
-                raise TokenUnavailable(f"The token file has no account {wanted}.")
-            return found[0]
-        if len(accounts) == 1:
-            return accounts[0]
-        if not accounts:
-            # No account section: take the access tokens' own account, if they all share one.
-            homes = {at.get("home_account_id") for at in self.data["AccessToken"].values()}
-            if len(homes) == 1:
-                return {"home_account_id": homes.pop()}
-            raise TokenUnavailable("The token file has no account. Replace it with a fresh one.")
-        names = ", ".join(a.get("username", "?") for a in accounts)
-        raise TokenUnavailable(f"The token file has several accounts ({names}). Set DATAHUB_SHAREPOINT_ACCOUNT.")
-
-    def access_token(self, account: dict[str, Any]) -> str:
-        """The account's Graph access token that expires last; TokenUnavailable once it has expired."""
-        tokens = [at for at in self.data["AccessToken"].values()
-                  if at.get("home_account_id") == account.get("home_account_id")
-                  and _is_graph(at.get("target", "")) and at.get("secret")]
-        if not tokens:
-            raise TokenUnavailable("The token file has no Microsoft Graph access token. Replace it with a fresh one.")
-        best = max(tokens, key=lambda at: float(at.get("expires_on", 0) or 0))
-        expires = float(best.get("expires_on", 0) or 0)
-        if expires <= time.time():
-            when = datetime.fromtimestamp(expires, UTC).strftime("%d %b %Y, %H:%M UTC") if expires else "an unknown time"
-            raise TokenUnavailable(f"The SharePoint access token in the token file expired ({when}). "
-                                   "Replace the file with a fresh one.")
-        return best["secret"]
-
-
-# --------------------------------------------------------------------------- the default provider
-
-class SettingsTokenProvider:
-    def get(self, refresh: bool = False) -> str:
         s = get_settings()
-        token = ""
-        if s.sharepoint_token_file is not None:
-            try:
-                text = s.sharepoint_token_file.read_text(encoding="utf-8")
-            except OSError as e:
-                raise TokenUnavailable(f"Can't read the SharePoint token file: {e.strerror}.") from None
-            if text.lstrip().startswith("{"):
-                return self._from_cache(text)
-            # Plain text: the first line that isn't a "#" note (a placeholder file holds nothing else)
-            token = next((ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")), "")
-        token = token or s.sharepoint_token.strip()
-        if not token:
-            where = s.sharepoint_token_file or "DATAHUB_SHAREPOINT_TOKEN"
-            raise TokenUnavailable(f"No SharePoint token yet. Put it in {where}.")
-        return token
-
-    def _from_cache(self, text: str) -> str:
-        """The access token in an MSAL token cache. The file is read again on every call (and after
-        a 401), so dropping in a fresh file takes effect at once."""
+        missing = [name for name, value in (("TENANT_ID", s.sharepoint_tenant_id), ("CLIENT_ID", s.sharepoint_client_id))
+                   if not value.strip()]
+        if missing:
+            raise TokenUnavailable("SharePoint sign-in isn't configured: set "
+                                   + " and ".join(f"DATAHUB_SHAREPOINT_{m}" for m in missing) + ".")
+        credential = load_credential()
         try:
-            data = json.loads(text)
-        except json.JSONDecodeError as e:
-            raise TokenUnavailable(f"The SharePoint token file isn't valid JSON (line {e.lineno}).") from None
-        if not isinstance(data, dict):
-            raise TokenUnavailable("The SharePoint token file isn't an MSAL token cache.")
-        cache = MsalCache(data)
-        return cache.access_token(cache.account())
+            return msal.ConfidentialClientApplication(
+                s.sharepoint_client_id.strip(),
+                authority=f"{s.sharepoint_authority_host.rstrip('/')}/{s.sharepoint_tenant_id.strip()}",
+                client_credential=credential,
+            )
+        except Exception as e:  # e.g. an authority MSAL can't reach or doesn't accept
+            raise TokenUnavailable(f"Couldn't set up the SharePoint sign-in: {e}") from None
+
+    def get(self, refresh: bool = False) -> str:
+        with self._lock:
+            if self._app is None or refresh:  # after a 401: a fresh app, so no cached token is reused
+                self._app = None
+                self._app = self._application()
+            try:
+                result = self._app.acquire_token_for_client(scopes=[get_settings().sharepoint_scope])
+            except Exception as e:  # network trouble inside MSAL
+                self._app = None
+                raise TokenUnavailable(f"Couldn't reach Microsoft to sign in to SharePoint: {e}") from None
+        if "access_token" in result:
+            return result["access_token"]
+        reason = (result.get("error_description") or result.get("error") or "no reason given").splitlines()[0]
+        raise TokenUnavailable(f"Microsoft refused the SharePoint sign-in: {reason}")
 
 
-_provider: TokenProvider = SettingsTokenProvider()
+_provider: TokenProvider = CertificateTokenProvider()
 
 
 def token_provider() -> TokenProvider:

@@ -52,6 +52,18 @@
   min-height: 0;
 }
 
+/* Whole library, or selected folders and files: one field above the browser, with what that
+   selection amounts to right under it ("Whole library", "1 folder selected"). */
+.picker__mode {
+  flex: none;
+  max-width: 320px;
+  margin-bottom: var(--sp-4);
+}
+
+.picker__mode .picker__summary {
+  margin: var(--sp-2) 0 0;
+}
+
 .picker__toolbar {
   justify-content: space-between;
   margin-bottom: var(--sp-3);
@@ -227,4 +239,14 @@
 /* The sync being reported on: wide enough for "26 Nov 2026, 10:36 · Scheduled". */
 .filter--wide .select__field {
   min-width: 320px;
+}
+
+/* Paging in the picker: "Loading…" under the rows while the next page comes, and an invisible
+   marker at the end that loads the next page as it scrolls into view. */
+.picker__list > .picker__more {
+  padding: var(--sp-3) var(--sp-4);
+}
+
+.picker__end {
+  height: 1px;
 }

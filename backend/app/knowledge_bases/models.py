@@ -1,6 +1,6 @@
 """Knowledge bases: SharePoint document libraries whose selected folders and files are synced into
-the configured file store (storage.py: a local folder today, S3 or HDFS later), at
-<root> / <knowledge base id> / <path in the library>.
+its staging_path (local; the sync writes only there) and copied downstream to its storage_base
+(a folder, s3:// or hdfs://), each at <path> / <path in the library>; see storage.py.
 
 Knowledge bases and their syncs have UUIDv7 ids (what the API and links use). Each knowledge base
 also has its own KNOWLEDGE_BASE node in app.users (node_id), which holds its name and its grants.
@@ -53,6 +53,8 @@ class KnowledgeBase(Base):
         CheckConstraint("sync_status IN ('SYNCING', 'READY', 'PARTIAL', 'FAILED')", name="ck_kb_status"),
         CheckConstraint("max_file_mb > 0", name="ck_kb_max_file_mb"),
         CheckConstraint("length(description) <= 500", name="ck_kb_description"),
+        UniqueConstraint("staging_path", name="uq_kb_staging_path"),
+        UniqueConstraint("storage_base", name="uq_kb_storage_base"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
@@ -63,6 +65,8 @@ class KnowledgeBase(Base):
     library_name: Mapped[str] = mapped_column(String(256), default="")
     drive_id: Mapped[str] = mapped_column(String(256))
     root_item_id: Mapped[str] = mapped_column(String(256))
+    staging_path: Mapped[str] = mapped_column(String(1024))  # local folder the sync writes to
+    storage_base: Mapped[str] = mapped_column(String(1024))  # final place: folder, s3://, hdfs://
     sync_schedule: Mapped[str] = mapped_column(String(16), default=Schedule.MANUAL)
     sync_time: Mapped[str] = mapped_column(String(5), default="02:00")  # "HH:MM", DAILY only
     sync_days: Mapped[str] = mapped_column(String(13), default="0,1,2,3,4,5,6")  # weekdays, 0 = Monday
