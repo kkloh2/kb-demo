@@ -44,11 +44,16 @@ def _scope(fake, *entries):
     return out
 
 
-def _create(client, admin, fake, *entries, **extra):
+def _create(client, admin, fake, *entries, sync=True, **extra):
+    """Create a knowledge base, then (unless sync=False) run its first sync: creating doesn't."""
     body = {"name": "Risk policies", "library_url": LIBRARY_URL, "scope": _scope(fake, *entries), **extra}
     r = client.post("/api/knowledge-bases", headers=admin, json=body)
     assert r.status_code == 201, r.text
-    return r.json()
+    if not sync:
+        return r.json()
+    kb_id = r.json()["id"]
+    assert client.post(f"/api/knowledge-bases/{kb_id}/sync", headers=admin).status_code == 202
+    return client.get(f"/api/knowledge-bases/{kb_id}", headers=admin).json()
 
 
 def _report(client, admin, kb_id, run_id):
@@ -140,10 +145,21 @@ def test_creating_syncs_the_selection(client, login, fake):
     assert _local(kb["id"], "/Committee/Terms.docx").exists()
     assert not _local(kb["id"], "/Policies/Archive").exists() and not _local(kb["id"], "/Committee/Minutes.docx").exists()
     run = client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json()[0]
-    assert (run["trigger"], run["status"], run["added"], run["started_by"]) == ("CREATE", "SUCCEEDED", 4, "admin")
+    assert (run["trigger"], run["status"], run["added"], run["started_by"]) == ("MANUAL", "SUCCEEDED", 4, "admin")
     report = client.get(f"/api/knowledge-bases/{kb['id']}/runs/{run['id']}", headers=admin).json()
     assert sorted(i["path"] for i in report["items"]) == [  # files only, no folders
         "/Committee/Terms.docx", "/Policies/Credit.pdf", "/Policies/Liquidity.pdf", "/Policies/Market.pdf"]
+
+
+def test_creating_does_not_start_a_sync(client, login, fake):
+    admin = login("admin")
+    kb = _create(client, admin, fake, ("+", "/Policies"), sync=False)
+    assert (kb["sync_status"], kb["running"], kb["last_sync_at"]) == ("NEW", False, None)
+    assert client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json() == []
+    assert client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json() == []
+    assert not any("/content" in u for u in fake.requests)  # nothing downloaded
+    assert _sync(client, admin, kb["id"])["status"] == "SUCCEEDED"
+    assert client.get(f"/api/knowledge-bases/{kb['id']}", headers=admin).json()["sync_status"] == "READY"
 
 
 def test_create_needs_a_name_and_a_selection(client, login, fake):
@@ -267,6 +283,7 @@ def test_the_whole_library_takes_everything_including_new_top_level_items(client
     whole = {"item_id": "root", "kind": "FOLDER", "mode": "INCLUDE", "path": ""}
     body = {"name": "Everything", "library_url": LIBRARY_URL, "scope": [whole, *_scope(fake, ("-", "/Drafts"))]}
     kb = client.post("/api/knowledge-bases", headers=admin, json=body).json()
+    _sync(client, admin, kb["id"])
     s = _statuses(client, admin, kb["id"])
     assert "/Policies/Credit.pdf" in s and "/Committee/Terms.docx" in s and "/Policies/Archive/Old.pdf" in s
     assert not any(p.startswith("/Drafts/") for p in s)  # left out under the whole library

@@ -3,6 +3,7 @@ import type { ItemStatus, KbStatus, Run } from "../../api/knowledgeBases";
 type Tone = "ok" | "info" | "warn" | "bad" | "muted";
 
 const KB: Record<KbStatus, [string, Tone]> = {
+  NEW: ["Not synced", "muted"],
   SYNCING: ["Syncing", "info"],
   READY: ["Ready", "ok"],
   PARTIAL: ["Partly synced", "warn"],
@@ -45,8 +46,8 @@ export const KbStatusPill = ({ status }: { status: KbStatus }) => <Pill label={K
 export const ItemStatusPill = ({ status }: { status: ItemStatus }) => <Pill label={ITEM[status][0]} tone={ITEM[status][1]} />;
 export const RunStatusPill = ({ status }: { status: Run["status"] }) => <Pill label={RUN[status][0]} tone={RUN[status][1]} />;
 
-/** A sync's type: Daily when the schedule started it, otherwise Manual (Sync now, the first sync
- *  after creating, or a settings change). Only these two for now. */
+/** A sync's type: Daily when the schedule started it, otherwise Manual (Sync now, a settings change,
+ *  or CREATE: the first sync after creating, in runs from before creating stopped syncing). */
 export const TRIGGER_LABEL: Record<Run["trigger"], string> = {
   CREATE: "Manual",
   MANUAL: "Manual",

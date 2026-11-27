@@ -20,6 +20,12 @@ def _make(client, admin, fake, **paths):
     return client.post("/api/knowledge-bases", headers=admin, json=body)
 
 
+def _make_and_sync(client, admin, fake, **paths):
+    kb = _make(client, admin, fake, **paths).json()
+    _sync(client, admin, kb["id"])
+    return kb
+
+
 # --------------------------------------------------------------------------- defaults and the sync
 
 
@@ -35,7 +41,7 @@ def test_defaults_and_the_sync_writes_only_to_staging(client, login, fake):
 def test_every_file_reports_its_location_in_storage(client, login, fake):
     admin = login("admin")
     base = f"s3://test-bucket/kb/risk-{uuid.uuid4().hex[:6]}"
-    kb = _make(client, admin, fake, storage_base=base + "/").json()  # a trailing "/" is tidied away
+    kb = _make_and_sync(client, admin, fake, storage_base=base + "/")  # a trailing "/" is tidied away
     assert kb["storage_base"] == base
     items = {i["path"]: i["location"] for i in client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json()}
     assert items["/Policies/Credit.pdf"] == f"{base}/Policies/Credit.pdf"
@@ -123,7 +129,7 @@ def test_manual_copy_mode_never_copies_by_itself(client, login, fake):
 def test_after_sync_copies_and_a_failed_copy_never_fails_the_sync(client, login, fake, monkeypatch, base):
     monkeypatch.setattr(get_settings(), "knowledge_base_copy_mode", "after_sync")
     admin = login("admin")
-    kb = _make(client, admin, fake, **({"storage_base": base} if base else {})).json()
+    kb = _make_and_sync(client, admin, fake, **({"storage_base": base} if base else {}))
     run = client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json()[0]
     assert run["status"] == "SUCCEEDED"
     [event] = _copy_events(client, admin)

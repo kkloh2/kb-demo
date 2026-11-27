@@ -132,7 +132,7 @@ export function KnowledgeBasesPage({ token, onSessionEnded }: ModulePageProps) {
             onCreated={(k) => {
               setCreating(false);
               setDetail(k);
-              setNotice(success(`Created ${k.name}. The first sync has started.`));
+              setNotice(success(`Created ${k.name}.`));
               setView({ name: "detail", id: k.id });
             }}
             onSessionEnded={onSessionEnded}

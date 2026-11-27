@@ -63,6 +63,8 @@ def test_sync_copies_the_selection_and_follows_changes(client, login, mock_dir):
     scope = [{"item_id": policies["item_id"], "kind": "FOLDER", "mode": "INCLUDE", "path": "/Policies"},
              {"item_id": archive["item_id"], "kind": "FOLDER", "mode": "EXCLUDE", "path": "/Policies/Archive"}]
     kb = client.post("/api/knowledge-bases", headers=admin, json={"name": "Risk", "library_url": LINK, "scope": scope}).json()
+    client.post(f"/api/knowledge-bases/{kb['id']}/sync", headers=admin)
+    kb = client.get(f"/api/knowledge-bases/{kb['id']}", headers=admin).json()
     assert kb["files"] == {"ADDED": 1}
     assert _staged(kb["id"], "/Policies/Credit.pdf").read_bytes() == b"credit"
     assert not _staged(kb["id"], "/Policies/Archive/Old.pdf").exists()

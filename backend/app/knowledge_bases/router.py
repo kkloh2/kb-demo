@@ -161,7 +161,6 @@ def create_kb(body: KbIn, db: Db, p: CurrentUser, response: Response) -> KbDetai
                         schedule=body.sync_schedule, max_file_mb=body.max_file_mb, scope=_scope(body.scope),
                         sync_time=body.sync_time, sync_days=body.sync_days,
                         staging_path=body.staging_path, storage_base=body.storage_base)
-    sync.start(kb.id, "CREATE", me.id)
     response.headers["Location"] = f"/api/knowledge-bases/{kb.id}"
     db.expire_all()
     return _detail(db, kb.id, me)

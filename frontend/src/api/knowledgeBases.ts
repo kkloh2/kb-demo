@@ -6,7 +6,7 @@ import { api, apiBlob } from "./http";
 export const DESCRIPTION_MAX = 500;
 
 export type Schedule = "MANUAL" | "DAILY";
-export type KbStatus = "SYNCING" | "READY" | "PARTIAL" | "FAILED";
+export type KbStatus = "NEW" | "SYNCING" | "READY" | "PARTIAL" | "FAILED";
 export type ItemStatus = "ADDED" | "MODIFIED" | "UNMODIFIED" | "DELETED" | "FAILED" | "SKIPPED" | "BLOCKED";
 export type Kind = "FOLDER" | "FILE";
 

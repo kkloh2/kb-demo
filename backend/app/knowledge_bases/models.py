@@ -40,6 +40,7 @@ class Schedule:
 
 
 class KbStatus:
+    NEW = "NEW"  # created, never synced yet (creating one doesn't start a sync)
     SYNCING = "SYNCING"
     READY = "READY"  # last sync finished with nothing failed or blocked
     PARTIAL = "PARTIAL"  # last sync finished, but some items failed or were blocked
@@ -50,7 +51,7 @@ class KnowledgeBase(Base):
     __tablename__ = "knowledge_base"
     __table_args__ = (
         CheckConstraint("sync_schedule IN ('MANUAL', 'DAILY')", name="ck_kb_schedule"),
-        CheckConstraint("sync_status IN ('SYNCING', 'READY', 'PARTIAL', 'FAILED')", name="ck_kb_status"),
+        CheckConstraint("sync_status IN ('NEW', 'SYNCING', 'READY', 'PARTIAL', 'FAILED')", name="ck_kb_status"),
         CheckConstraint("max_file_mb > 0", name="ck_kb_max_file_mb"),
         CheckConstraint("length(description) <= 500", name="ck_kb_description"),
         UniqueConstraint("staging_path", name="uq_kb_staging_path"),

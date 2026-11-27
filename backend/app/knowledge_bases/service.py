@@ -162,7 +162,7 @@ def create(db: Session, by: User, *, name: str, description: str, library_url: s
         site_name=library.site_name, library_name=library.library_name, drive_id=library.drive_id,
         root_item_id=library.root_item_id, sync_schedule=schedule, max_file_mb=max_file_mb,
         sync_time=clean_time(sync_time), sync_days=clean_days(sync_days if sync_days is not None else list(range(7))),
-        sync_status=KbStatus.SYNCING, created_by_id=by.id, updated_by_id=by.id,
+        sync_status=KbStatus.NEW, created_by_id=by.id, updated_by_id=by.id,
     )
     kb.created_at = kb.updated_at = utcnow()  # one moment: never "updated" before it was created
     db.add(kb)
