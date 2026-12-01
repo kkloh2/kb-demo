@@ -24,6 +24,8 @@ deletions happen there; it's kept as a mirror of the selection. Copying staging 
 base is a separate, downstream step (copy.py), run after the sync only when
 DATAHUB_KNOWLEDGE_BASE_COPY_MODE=after_sync.
 
+After a sync that didn't fail, the hooks registered with hooks.on_synced() run (app.main wires them).
+
 Work is committed file by file, so a long sync never holds the database's write lock for long.
 """
 
@@ -40,7 +42,7 @@ from app.core.config import get_settings
 from app.core.errors import Conflict
 from app.db.base import utcnow
 from app.db.session import new_session
-from app.knowledge_bases import copy, source
+from app.knowledge_bases import copy, hooks, source
 from app.knowledge_bases.graph import Entry, Graph, GraphError
 from app.knowledge_bases.models import (
     KbItem,
@@ -283,6 +285,8 @@ def run(kb_id: uuid.UUID, trigger: str, by_id: int | None, graph: Graph | None =
         status = run_row.status
     if status != "FAILED" and get_settings().knowledge_base_copy_mode == "after_sync":
         copy.copy_to_storage(kb_id, by_id)  # a failed copy is recorded there; it never fails the sync
+    if status != "FAILED":
+        hooks.run_after_sync(kb_id)  # e.g. the document checker queues new and changed files
     return run_row.id
 
 

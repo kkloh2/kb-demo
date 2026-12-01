@@ -1,7 +1,8 @@
 """Reference data every database needs, applied at every start-up.
 
     sync_catalog       make source_system, hierarchy_level, permission, role and role_permission
-                       match catalog.py; create each system's ROOT node and the EVERYONE group
+                       match catalog.py; create each system's ROOT node and the EVERYONE group;
+                       give EVERYONE each system's everyone_role at its root
     seed_admins        when nobody active holds ADMIN at the Administration root, give it to the
                        LAN IDs in settings.bootstrap_admins (how the first administrator gets in)
 
@@ -85,6 +86,14 @@ def sync_catalog(db: Session) -> None:
     if db.scalar(select(UserGroup).where(UserGroup.kind == GroupKind.EVERYONE)) is None:
         db.add(UserGroup(code=catalog.EVERYONE, name="Everyone", kind=GroupKind.EVERYONE,
                          description="Every active Data Hub user. Built in; it has no member list."))
+    db.flush()
+
+    everyone = access.Principal(group=access.everyone_group(db))
+    for s in catalog.systems():
+        if s.everyone_role:
+            root = access.root_node(db, s.code)
+            if access._existing(db, root, everyone, s.everyone_role) is None:
+                access.grant(db, None, root, everyone, s.everyone_role, source=GrantSource.BOOTSTRAP)
     db.flush()
 
 

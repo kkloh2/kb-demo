@@ -151,8 +151,13 @@ const withCursor = (params: Record<string, string>, cursor?: string) => q(cursor
 
 export const browseLibrary = (t: string, driveId: string, itemId: string, cursor?: string) =>
   api<BrowsePage>(t, `/knowledge-bases/browse?${withCursor({ drive_id: driveId, item_id: itemId }, cursor)}`);
-export const createKb = (t: string, body: KbIn) =>
-  api<KbDetail>(t, "/knowledge-bases", { method: "POST", body: json(body) });
+/** Create a knowledge base with its approval evidence (at least one file). */
+export function createKb(t: string, body: KbIn, approvals: File[]) {
+  const form = new FormData();
+  form.append("data", json(body));
+  approvals.forEach((f) => form.append("approvals", f, f.name));
+  return api<KbDetail>(t, "/knowledge-bases", { method: "POST", body: form });
+}
 
 export const getKb = (t: string, id: string) => api<KbDetail>(t, `/knowledge-bases/${id}`);
 export const browseKb = (t: string, id: string, itemId: string, cursor?: string) =>
@@ -181,3 +186,71 @@ export function bytes(n: number | null | undefined): string {
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
 }
 
+// --------------------------------------------------------------------------- approval evidence
+
+/** One approval evidence file (kept in Data Hub's database, never copied to storage). */
+export interface ApprovalFile {
+  id: string;
+  file_name: string;
+  content_type: string;
+  size: number;
+  sha256: string;
+  uploaded_by: string | null;
+  uploaded_at: string;
+}
+
+/** What can be uploaded as approval evidence (the server checks it too), up to 25 MB each. */
+export const APPROVAL_ACCEPT = ".pdf,.png,.jpg,.jpeg,.msg,.eml,.doc,.docx,.xls,.xlsx";
+export const isApprovalFile = (name: string) => /\.(pdf|png|jpe?g|msg|eml|docx?|xlsx?)$/i.test(name);
+export const approvalWrong = (names: string[]) =>
+  `${names.join(", ")}: use PDF, PNG, JPG, Outlook email (.msg, .eml), Word or Excel files.`;
+
+const approvalsPath = (id: string) => `/knowledge-bases/${id}/approvals`;
+export const listApprovals = (t: string, id: string) => api<ApprovalFile[]>(t, approvalsPath(id));
+export const approvalFile = (t: string, id: string, fileId: string) => apiBlob(t, `${approvalsPath(id)}/${fileId}/file`);
+export function addApprovals(t: string, id: string, files: File[]) {
+  const form = new FormData();
+  files.forEach((f) => form.append("files", f, f.name));
+  return api<ApprovalFile[]>(t, approvalsPath(id), { method: "POST", body: form });
+}
+export const removeApproval = (t: string, id: string, fileId: string) =>
+  api<void>(t, `${approvalsPath(id)}/${fileId}`, { method: "DELETE" });
+
+// --------------------------------------------------------------------------- sharing (members)
+
+export type MemberRole = "OWNER" | "VIEWER";
+
+/** Someone the knowledge base is shared with: a user or a managed group, as Owner or Viewer. */
+export interface Member {
+  id: number; // the grant
+  principal_type: "USER" | "GROUP";
+  principal: string; // LAN ID or group code
+  principal_name: string;
+  role: MemberRole;
+  granted_by: string | null;
+  granted_at: string;
+}
+
+/** A user or group it can be shared with (has a Data Hub account; doesn't have access yet). */
+export interface Candidate {
+  type: "USER" | "GROUP";
+  id: string;
+  name: string;
+  detail: string;
+}
+
+export const ROLE_LABEL: Record<MemberRole, string> = { OWNER: "Owner", VIEWER: "Viewer" };
+
+const membersPath = (id: string) => `/knowledge-bases/${id}/members`;
+export const listMembers = (t: string, id: string) => api<Member[]>(t, membersPath(id));
+export const memberCandidates = (t: string, id: string, q: string) =>
+  api<Candidate[]>(t, `${membersPath(id)}/candidates?${new URLSearchParams({ q })}`);
+export const shareKb = (t: string, id: string, who: Candidate, role: MemberRole) =>
+  api<Member>(t, membersPath(id), {
+    method: "POST",
+    body: json(who.type === "USER" ? { lan_id: who.id, role } : { group: who.id, role }),
+  });
+export const changeMember = (t: string, id: string, grantId: number, role: MemberRole) =>
+  api<Member>(t, `${membersPath(id)}/${grantId}`, { method: "PATCH", body: json({ role }) });
+export const unshareKb = (t: string, id: string, grantId: number) =>
+  api<void>(t, `${membersPath(id)}/${grantId}`, { method: "DELETE" });

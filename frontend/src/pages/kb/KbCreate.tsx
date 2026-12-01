@@ -1,9 +1,12 @@
 import { useCallback, useState, type FormEvent } from "react";
 import { ApiError } from "../../api/http";
 import {
+  APPROVAL_ACCEPT,
+  approvalWrong,
   browseLibrary,
   createKb,
   DESCRIPTION_MAX,
+  isApprovalFile,
   previewLibrary,
   resolveLibrary,
   type KbDetail,
@@ -12,15 +15,17 @@ import {
   type ScopeEntry,
 } from "../../api/knowledgeBases";
 import { Alert } from "../../components/common";
+import { FileDrop } from "../../components/FileDrop";
 import { FieldError, Form } from "../../components/Form";
 import { TextArea } from "../../components/TextArea";
 import { AlertIcon, BackIcon, CheckIcon, ForwardIcon, PlusIcon } from "../../components/Icons";
 import { ScopePicker } from "./ScopePicker";
 import { DEFAULT_SYNC, SyncFields, type SyncValue } from "./SyncFields";
 
-const STEPS = ["Source", "Content", "Settings"] as const;
+const STEPS = ["Source", "Content", "Settings", "Approval"] as const;
 
-/** Create a knowledge base in a pop-up, in three steps (as in Amazon Quick): the library, what to sync, then how. */
+/** Create a knowledge base in a pop-up, in four steps (as in Amazon Quick): the library, what to sync, how,
+ *  then the approval evidence (required). */
 export function KbCreate({
   token,
   mock,
@@ -55,6 +60,8 @@ export function KbCreate({
   const [scope, setScope] = useState<ScopeEntry[]>([]);
   const [form, setForm] = useState({ name: "", description: "", max_file_mb: 100, staging_path: "", storage_base: "" });
   const [sync, setSync] = useState<SyncValue>(DEFAULT_SYNC);
+  const [evidence, setEvidence] = useState<File[]>([]);
+  const [evidenceError, setEvidenceError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -96,6 +103,10 @@ export function KbCreate({
       else setStep(1);
     } else if (step === 1) {
       setStep(2);
+    } else if (step === 2) {
+      setStep(3);
+    } else if (!evidence.length) {
+      setEvidenceError("Approval evidence is required: add at least one file.");
     } else {
       setBusy(true);
       try {
@@ -111,7 +122,7 @@ export function KbCreate({
             scope,
             staging_path: form.staging_path.trim() || undefined,
             storage_base: form.storage_base.trim() || undefined,
-          }),
+          }, evidence),
         );
       } catch (err) {
         fail(err);
@@ -204,6 +215,16 @@ export function KbCreate({
           </div>
         )}
 
+        {step === 3 && (
+          <div className="form-grid form-grid--single">
+            <div className="form-field">
+              <span>Approval evidence</span>
+              <FileDrop files={evidence} onChange={(f) => { setEvidence(f); setEvidenceError(null); }}
+                accept={APPROVAL_ACCEPT} allowed={isApprovalFile} wrongMessage={approvalWrong} error={evidenceError}
+                label="Approval evidence" />
+            </div>
+          </div>
+        )}
       </div>
       <div className="modal__footer">
         <button type="button" className="btn-secondary" onClick={onCancel}>
@@ -215,7 +236,7 @@ export function KbCreate({
             Back
           </button>
         )}
-        {step < 2 ? (
+        {step < 3 ? (
           <button type="submit" className="btn-primary btn--icon-end"
             disabled={busy || (step === 0 && !valid) || (step === 1 && !included)}>
             Next

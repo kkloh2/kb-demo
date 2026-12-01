@@ -8,6 +8,7 @@ import pytest
 
 from app.core.config import get_settings
 from app.knowledge_bases import copy, storage
+from tests.knowledge_bases.api import post_kb
 from tests.knowledge_bases.test_knowledge_bases import LIBRARY_URL, _create, _scope, _sync, fake  # noqa: F401
 
 
@@ -17,7 +18,7 @@ def _roots():
 
 def _make(client, admin, fake, **paths):
     body = {"name": "Risk", "library_url": LIBRARY_URL, "scope": _scope(fake, ("+", "/Policies")), **paths}
-    return client.post("/api/knowledge-bases", headers=admin, json=body)
+    return post_kb(client, admin, body)
 
 
 def _make_and_sync(client, admin, fake, **paths):

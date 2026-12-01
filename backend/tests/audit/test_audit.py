@@ -13,7 +13,7 @@ def test_sign_ins_and_changes_are_recorded(client, login):
     client.post("/api/users/analyst/deactivate", headers=admin)
     events = client.get("/api/audit", headers=admin).json()
     actions = [e["action"] for e in reversed(events)]
-    assert actions[:2] == ["user.created", "grant.added"]  # the bootstrap admin, by the system
+    assert actions[:3] == ["grant.added", "user.created", "grant.added"]  # Document checker to EVERYONE, then the bootstrap admin
     assert actions[-1] == "user.deactivated" and "user.signed_in" in actions
     assert events[0]["actor"] == "admin" and events[-1]["actor"] is None
 

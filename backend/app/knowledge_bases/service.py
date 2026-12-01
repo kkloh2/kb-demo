@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.audit import service as audit
 from app.core.errors import Conflict, InvalidRequest, NotFound
 from app.db.base import utcnow, uuid7
-from app.knowledge_bases import source, storage, sync
+from app.knowledge_bases import approvals, source, storage, sync
 from app.knowledge_bases.graph import Graph, GraphError, Library, clean_library_url
 from app.knowledge_bases.models import KbItem, KbScope, KbStatus, KbSyncRun, KnowledgeBase, Schedule
 from app.knowledge_bases.token import TokenUnavailable
@@ -146,7 +146,10 @@ def _set_scope(db: Session, kb_id: uuid.UUID, scope: list[ScopeEntry]) -> None:
 def create(db: Session, by: User, *, name: str, description: str, library_url: str, schedule: str,
            max_file_mb: int, scope: list[ScopeEntry], sync_time: str = "02:00",
            sync_days: list[int] | None = None, staging_path: str | None = None, storage_base: str | None = None,
-           graph: Graph | None = None) -> KnowledgeBase:
+           approval_files: list[approvals.Upload] | None = None, graph: Graph | None = None) -> KnowledgeBase:
+    """Create it, with its approval evidence (at least one file, required)."""
+    if not approval_files:
+        raise InvalidRequest("Upload the approval evidence: at least one file.")
     scope = _clean(name, schedule, max_file_mb, scope)
     kb_id = uuid7()
     staging, base = _paths(db, kb_id, staging_path, storage_base)
@@ -168,6 +171,7 @@ def create(db: Session, by: User, *, name: str, description: str, library_url: s
     db.add(kb)
     db.flush()
     _set_scope(db, kb.id, scope)
+    approvals.add(db, by, kb.id, node, approval_files)
     access.grant(db, by, node, access.Principal(user=by), "OWNER")
     audit.record(db, "kb.created", actor_id=by.id, system_code=node.system_code, node_id=node.id,
                  target_type="knowledge_base", target_id=str(kb.id), node_name=node.name,

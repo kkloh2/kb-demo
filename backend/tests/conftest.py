@@ -11,6 +11,8 @@ os.environ["DATAHUB_KNOWLEDGE_BASE_STAGING_ROOTS"] = f'["{_tmp / "staging"}"]'
 os.environ["DATAHUB_KNOWLEDGE_BASE_STORAGE_ROOTS"] = f'["{_tmp / "storage"}", "s3://test-bucket/kb", "hdfs://namenode:8020/kb"]'
 os.environ["DATAHUB_KNOWLEDGE_BASE_SCHEDULER"] = "false"
 os.environ["DATAHUB_KNOWLEDGE_BASE_SYNC_INLINE"] = "true"
+os.environ["DATAHUB_DOC_CHECKER_WORKER"] = "false"  # tests run checks explicitly (service.run_pending)
+os.environ["DATAHUB_DOC_CHECKER_DIR"] = str(_tmp / "doc-checker")
 os.environ["DATAHUB_LDAP_DIRECTORY_FILE"] = str(DIRECTORY_FILE)
 
 import pytest  # noqa: E402

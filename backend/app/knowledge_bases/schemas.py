@@ -174,3 +174,42 @@ class RunItemOut(BaseModel):
 
 class RunDetailOut(RunOut):
     items: list[RunItemOut]
+
+
+class ApprovalFileOut(BaseModel):
+    id: uuid.UUID
+    file_name: str
+    content_type: str
+    size: int
+    sha256: str
+    uploaded_by: str | None
+    uploaded_at: datetime
+
+
+class MemberOut(BaseModel):
+    id: int  # the grant
+    principal_type: str  # USER or GROUP
+    principal: str  # LAN ID or group code
+    principal_name: str
+    role: str  # OWNER or VIEWER
+    granted_by: str | None
+    granted_at: datetime
+
+
+class MemberIn(BaseModel):
+    """Exactly one of lan_id / group."""
+
+    lan_id: str | None = Field(default=None, max_length=64)
+    group: str | None = Field(default=None, max_length=64)
+    role: str = Field(description="OWNER or VIEWER")
+
+
+class MemberPatch(BaseModel):
+    role: str = Field(description="OWNER or VIEWER")
+
+
+class CandidateOut(BaseModel):
+    type: str  # USER or GROUP
+    id: str  # LAN ID or group code
+    name: str
+    detail: str  # a user's department; a group's member count

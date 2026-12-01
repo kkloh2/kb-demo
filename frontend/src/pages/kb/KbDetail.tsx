@@ -4,14 +4,16 @@ import { Alert, useErrors, when, type Message } from "../../components/common";
 import { BookIcon, ChevronIcon, EditIcon, SyncIcon, TrashIcon } from "../../components/Icons";
 import { Modal } from "../../components/Modal";
 import { timeAgo } from "../../lib/time";
+import { ApprovalPanel } from "./ApprovalPanel";
 import { EditSetting, SETTING_TITLE, type Setting } from "./EditSetting";
 import { KbStatusPill } from "./pills";
 import { isWholeLibrary } from "./ScopePicker";
 import { SyncedContentTab } from "./SyncedContent";
 import { describeSync, zoneName } from "./SyncFields";
 import { ReportsTab, SchedulesTab } from "./SyncTabs";
+import { UsersTab } from "./UsersTab";
 
-type Tab = "synced" | "schedules" | "reports" | "settings";
+type Tab = "synced" | "schedules" | "reports" | "users" | "settings";
 
 interface Props {
   token: string;
@@ -36,6 +38,7 @@ export function KbDetail({ token, kb, isAdmin, notice, error, onClearMessage, on
     { key: "synced", label: "Synced content" },
     { key: "schedules", label: "Sync schedules" },
     { key: "reports", label: "Sync reports" },
+    { key: "users", label: "Users" },
     ...(manage ? [{ key: "settings" as Tab, label: "Settings" }] : []),
   ];
   const syncing = kb.running || kb.sync_status === "SYNCING";
@@ -106,6 +109,9 @@ export function KbDetail({ token, kb, isAdmin, notice, error, onClearMessage, on
           <ReportsTab token={token} kb={kb} runs={runs} error={runsError} runId={runId} onPick={setRunId}
             onSessionEnded={onSessionEnded} />
         )}
+        {tab === "users" && (
+          <UsersTab token={token} kb={kb} canManage={manage || isAdmin} onSessionEnded={onSessionEnded} />
+        )}
         {tab === "settings" && manage && (
           <SettingsTab token={token} kb={kb} isAdmin={isAdmin} syncing={syncing} onSaved={onSaved} onDelete={onDelete}
             onSessionEnded={onSessionEnded} />
@@ -134,8 +140,8 @@ function countScope(scope: ScopeEntry[]): string {
   return parts.join(", ") || "Nothing selected";
 }
 
-/** Settings in two groups (General; Library with what's synced from it), as Setting | Value rows.
- *  Owners change one at a time in its own pop-up. */
+/** Settings in groups (General; Library with what's synced from it), as Setting | Value rows that owners
+ *  change one at a time in its own pop-up; then the approval evidence. */
 function SettingsTab({ token, kb, isAdmin, syncing, onSaved, onDelete, onSessionEnded }: {
   token: string; kb: Kb; isAdmin: boolean; syncing: boolean; onSaved: (kb: Kb) => void; onDelete: () => void; onSessionEnded: (m: string) => void;
 }) {
@@ -194,6 +200,7 @@ function SettingsTab({ token, kb, isAdmin, syncing, onSaved, onDelete, onSession
         </div>
         <SettingTable rows={library} edit={edit} />
       </section>
+      <ApprovalPanel token={token} kb={kb} onSessionEnded={onSessionEnded} />
 
       <Modal open={editing !== null} title={editing ? SETTING_TITLE[editing] : ""} size={editing === "content" ? "large" : "default"}
         onClose={() => setEditing(null)}>

@@ -57,9 +57,10 @@ def test_an_email_someone_else_has_does_not_block_sign_in(client, login, directo
     assert _user("ben").email is None and _user("analyst").email == "alex.tan@datahub.local"
 
 
-def test_a_new_user_can_open_nothing(client, login):
+def test_a_new_user_can_open_only_what_everyone_can(client, login):
     me = client.get("/api/me/access", headers=login("analyst")).json()
-    assert me == {"lan_id": "analyst", "modules": [], "nodes": []}
+    assert [m["code"] for m in me["modules"]] == ["DOC_CHECKER"]  # the document checker is open to everyone
+    assert [(n["system"], n["node_type"]) for n in me["nodes"]] == [("DOC_CHECKER", "ROOT")]
 
 
 # --------------------------------------------------------------------------- bootstrap administrators
@@ -71,7 +72,8 @@ def test_bootstrap_admin_is_seeded_before_anyone_signs_in(client):
     assert _is_admin("admin")
     with new_session() as db:
         assert {(g.system_code, g.role_code, g.source) for g in db.query(NodeGrant)} == {
-            ("ADMINISTRATION", "ADMIN", "BOOTSTRAP"), ("KNOWLEDGE_BASES", "ADMIN", "BOOTSTRAP")}
+            ("ADMINISTRATION", "ADMIN", "BOOTSTRAP"), ("KNOWLEDGE_BASES", "ADMIN", "BOOTSTRAP"),
+            ("DOC_CHECKER", "USER", "BOOTSTRAP")}  # the last to EVERYONE
 
 
 def test_first_sign_in_fills_in_the_seeded_admin(client, login):
@@ -81,17 +83,17 @@ def test_first_sign_in_fills_in_the_seeded_admin(client, login):
 
 def test_admin_sees_administration_in_the_navigation(client, login):
     me = client.get("/api/me/access", headers=login("admin")).json()
-    assert [m["code"] for m in me["modules"]] == ["KNOWLEDGE_BASES", "ADMINISTRATION"]
+    assert [m["code"] for m in me["modules"]] == ["KNOWLEDGE_BASES", "DOC_CHECKER", "ADMINISTRATION"]
     admin_node = next(n for n in me["nodes"] if n["system"] == "ADMINISTRATION")
     assert admin_node["roles"] == ["ADMIN"]
-    assert set(admin_node["permissions"]) == {p.value for p in catalog.P if not p.value.startswith("knowledge_bases.")}
+    assert set(admin_node["permissions"]) == {p.value for p in catalog.P if not p.value.startswith(("knowledge_bases.", "doc_checker."))}
 
 
 def test_seeding_is_idempotent(client):
     init_db()
     init_db()
     with new_session() as db:
-        assert db.query(NodeGrant).count() == 2  # ADMIN of Administration and of Knowledge bases
+        assert db.query(NodeGrant).count() == 3  # ADMIN of Administration and of Knowledge bases; USER of Document checker to EVERYONE
 
 
 def test_admin_comes_back_when_nobody_active_is_one(client, login):
@@ -184,7 +186,7 @@ def test_reactivated_user_gets_their_access_back(client, login):
     assert not _is_admin("analyst")  # kept, but counts for nothing
     client.post("/api/users/analyst/reactivate", headers=admin)
     assert _is_admin("analyst")
-    assert [m["code"] for m in client.get("/api/me/access", headers=login("analyst")).json()["modules"]] == ["ADMINISTRATION"]
+    assert [m["code"] for m in client.get("/api/me/access", headers=login("analyst")).json()["modules"]] == ["DOC_CHECKER", "ADMINISTRATION"]
 
 
 def test_you_cannot_deactivate_yourself_or_the_last_admin(client, login):

@@ -1,0 +1,69 @@
+/* Document checker: a check's report (also used in a knowledge base's Synced content). */
+
+/* ---------- A check's report (in a side sheet) ---------- */
+.check-report {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-6);
+  background: var(--bg-surface);
+}
+
+.check-report .tabs {
+  margin-bottom: var(--sp-4);
+}
+
+.check-report .alert {
+  margin-bottom: var(--sp-4);
+}
+
+.check-report .data-table + .data-table {
+  margin-top: var(--sp-6);
+}
+
+.check-report ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.check-report li + li {
+  margin-top: 2px;
+}
+
+.score-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.score-bar__track {
+  position: relative;
+  width: 88px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--gray-200);
+}
+
+.score-bar__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+
+.score-bar__fill--ok {
+  background: #2f8a4b;
+}
+
+.score-bar__fill--warn {
+  background: #d08a12;
+}
+
+.score-bar__fill--bad {
+  background: var(--danger);
+}
+
+.score-bar__value {
+  min-width: 2.5ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

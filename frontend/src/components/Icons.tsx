@@ -211,3 +211,29 @@ export const DownloadIcon = () => (
     <path d="M4.5 16.5v2a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-2" />
   </svg>
 );
+
+/** Document checker (navigation): a page with a tick. */
+export const DocCheckIcon = () => (
+  <svg {...base}>
+    <path d="M13.5 3.5h-7a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V8z" />
+    <path d="M13.5 3.5V8H18" />
+    <path d="M9 14l2 2 4-4" />
+  </svg>
+);
+
+/** Upload files: an arrow up out of a tray. */
+export const UploadIcon = () => (
+  <svg {...base}>
+    <path d="M12 15V4M7 9l5-5 5 5" />
+    <path d="M4.5 16.5v2a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-2" />
+  </svg>
+);
+
+/** A check's report: a clipboard with a tick. */
+export const ReportIcon = () => (
+  <svg {...base}>
+    <rect x="5.5" y="4.5" width="13" height="16" rx="1.5" />
+    <path d="M9.5 3h5v3h-5z" />
+    <path d="M9 13l2 2 4-4" />
+  </svg>
+);

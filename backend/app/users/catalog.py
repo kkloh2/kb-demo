@@ -25,6 +25,7 @@ EVERYONE = "EVERYONE"  # the built-in group every active user belongs to
 class SystemCode(StrEnum):
     ADMINISTRATION = "ADMINISTRATION"
     KNOWLEDGE_BASES = "KNOWLEDGE_BASES"
+    DOC_CHECKER = "DOC_CHECKER"
 
 
 class P(StrEnum):
@@ -40,6 +41,8 @@ class P(StrEnum):
     KB_CREATE = "knowledge_bases.create"
     KB_VIEW = "knowledge_bases.view"
     KB_MANAGE = "knowledge_bases.manage"
+
+    DOC_CHECK_USE = "doc_checker.use"
 
 
 @dataclass(frozen=True)
@@ -64,6 +67,9 @@ class SystemDef:
     # A ROOT role given at start-up to settings.bootstrap_admins when nobody active holds it, so a
     # new system can be used straight away (e.g. ADMIN of Administration, ADMIN of Knowledge bases).
     bootstrap_role: str | None = None
+    # A ROOT role the EVERYONE group always holds (given again at start-up if removed), for a system
+    # every signed-in user may use (e.g. USER of Document checker).
+    everyone_role: str | None = None
 
 
 SYSTEMS: list[SystemDef] = [
@@ -117,6 +123,20 @@ SYSTEMS: list[SystemDef] = [
             ),
         },
         bootstrap_role="ADMIN",
+    ),
+    SystemDef(
+        code=SystemCode.DOC_CHECKER,
+        name="Document checker",
+        icon="doc-check",
+        nav_order=30,
+        levels={ROOT: None},
+        permissions={P.DOC_CHECK_USE: "Check documents and see your own results"},
+        roles={
+            ROOT: (
+                RoleDef("USER", "User", "Checks how AI-friendly their PDF and PowerPoint files are.", (P.DOC_CHECK_USE,)),
+            ),
+        },
+        everyone_role="USER",
     ),
 ]
 

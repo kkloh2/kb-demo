@@ -18,12 +18,23 @@ alembic==1.20.1
 msal==1.39.0
 PyYAML==6.0.3
 ldap3==2.9.1
+python-multipart==0.0.33   # file uploads (document checker)
+# document checker (app/doc_checker/checker.py)
+python-pptx==1.0.2
+pdfplumber==0.11.11
+pypdf==7.2.0
+pypdfium2==5.15.2         # tells blank pages from pages whose content isn't text
 
 # --- Tests (direct dependencies) ---------------------------------------------
 pytest==9.2.0
 httpx2==2.16.0          # used by FastAPI's TestClient (Starlette prefers it over httpx)
 
 # --- Pulled in by the packages above -----------------------------------------
+# python-pptx, pdfplumber
+pdfminer.six==20260107
+pillow==13.0.0
+lxml==6.2.1
+XlsxWriter==3.3.5
 # alembic
 Mako==1.4.3
 MarkupSafe==3.0.4

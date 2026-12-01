@@ -4,7 +4,8 @@
     POST   /api/knowledge-bases/resolve               knowledge_bases.create (root) the library a link points to
     GET    /api/knowledge-bases/preview               knowledge_bases.create (root) a library's name and top level (?drive_id)
     GET    /api/knowledge-bases/browse                knowledge_bases.create (root) one page of a folder (?drive_id&item_id[&cursor])
-    POST   /api/knowledge-bases                       knowledge_bases.create (root) create; the first sync starts
+    POST   /api/knowledge-bases                       knowledge_bases.create (root) create (multipart: "data" = the
+                                                                                 settings as JSON, "approvals" = evidence files)
     GET    /api/knowledge-bases/{id}                  knowledge_bases.view          details and the selection
     GET    /api/knowledge-bases/{id}/browse           knowledge_bases.manage        one page of a folder (?item_id[&cursor])
     PATCH  /api/knowledge-bases/{id}                  knowledge_bases.manage        change; a new selection or limit re-syncs
@@ -14,6 +15,15 @@
     GET    /api/knowledge-bases/{id}/items/{item_id}/file  knowledge_bases.view     a synced file's local copy, to view inline
     GET    /api/knowledge-bases/{id}/runs             knowledge_bases.view          sync history, newest first
     GET    /api/knowledge-bases/{id}/runs/{run_id}    knowledge_bases.view          one sync's report
+    GET    /api/knowledge-bases/{id}/approvals        knowledge_bases.view          the approval evidence (no content)
+    GET    /api/knowledge-bases/{id}/approvals/{file_id}/file  knowledge_bases.view one evidence file
+    POST   /api/knowledge-bases/{id}/approvals        manage, or create (root)      add evidence files (multipart "files")
+    DELETE /api/knowledge-bases/{id}/approvals/{file_id}  manage, or create (root)  remove one (never the last)
+    GET    /api/knowledge-bases/{id}/members          knowledge_bases.view          who it's shared with
+    GET    /api/knowledge-bases/{id}/members/candidates  manage, or create (root)   users and groups to share with (?q)
+    POST   /api/knowledge-bases/{id}/members          manage, or create (root)      share {lan_id | group, role}
+    PATCH  /api/knowledge-bases/{id}/members/{grant_id}  manage, or create (root)   change the role {role}
+    DELETE /api/knowledge-bases/{id}/members/{grant_id}  manage, or create (root)   stop sharing (never the last owner)
 """
 
 from typing import Annotated
@@ -22,7 +32,9 @@ import mimetypes
 import urllib.parse
 import uuid
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, File, Form, Query, Response, UploadFile, status
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
@@ -30,10 +42,15 @@ from app.auth.dependencies import CurrentUser
 from app.core.config import get_settings
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.db.session import Db
-from app.knowledge_bases import service, source, sync
+from app.knowledge_bases import approvals, members, service, source, sync
 from app.knowledge_bases import storage
 from app.knowledge_bases.models import KbItem, KbSyncItem, KbSyncRun, KnowledgeBase
 from app.knowledge_bases.schemas import (
+    ApprovalFileOut,
+    CandidateOut,
+    MemberIn,
+    MemberOut,
+    MemberPatch,
     BrowsePageOut,
     EntryOut,
     ItemOut,
@@ -54,7 +71,7 @@ from app.users import access
 from app.users import service as users
 from app.users.authorization import Can, Param, Root
 from app.users.catalog import P, SystemCode
-from app.users.models import HierarchyNode, User
+from app.users.models import HierarchyNode, User, UserGroup
 
 router = APIRouter(prefix="/knowledge-bases", tags=["knowledge bases"])
 ROOT = Root(SystemCode.KNOWLEDGE_BASES)
@@ -155,12 +172,18 @@ def browse_library(drive_id: Annotated[str, Query(min_length=1)], item_id: Annot
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=KbDetailOut, responses=DENIED)
 @Can(P.KB_CREATE, at=ROOT)
-def create_kb(body: KbIn, db: Db, p: CurrentUser, response: Response) -> KbDetailOut:
+def create_kb(db: Db, p: CurrentUser, response: Response, data: Annotated[str, Form(description="KbIn as JSON")],
+              approval_files: Annotated[list[UploadFile] | None, File(alias="approvals")] = None) -> KbDetailOut:
+    try:
+        body = KbIn.model_validate_json(data)
+    except ValidationError as e:
+        raise RequestValidationError(e.errors(include_url=False, include_context=False)) from None
     me = users.actor(db, p.lan_id)
+    evidence = approvals.read_uploads([(f.filename or "", f.file) for f in approval_files or []])
     kb = service.create(db, me, name=body.name, description=body.description, library_url=body.library_url,
                         schedule=body.sync_schedule, max_file_mb=body.max_file_mb, scope=_scope(body.scope),
                         sync_time=body.sync_time, sync_days=body.sync_days,
-                        staging_path=body.staging_path, storage_base=body.storage_base)
+                        staging_path=body.staging_path, storage_base=body.storage_base, approval_files=evidence)
     response.headers["Location"] = f"/api/knowledge-bases/{kb.id}"
     db.expire_all()
     return _detail(db, kb.id, me)
@@ -279,3 +302,113 @@ def get_run(kb_id: uuid.UUID, run_id: uuid.UUID, db: Db) -> RunDetailOut:
     items += [RunItemOut(item_id=i.item_id, path=i.path, location=storage.join(base, i.path), size=i.size,
                          status="UNMODIFIED", error=None) for i in unmodified]
     return RunDetailOut(**_run_out(db, r), items=sorted(items, key=lambda i: i.path))
+
+
+# --------------------------------------------------------------------------- approval evidence
+
+
+def _approval_out(db, f) -> ApprovalFileOut:
+    return ApprovalFileOut(id=f.id, file_name=f.file_name, content_type=f.content_type, size=f.size, sha256=f.sha256,
+                           uploaded_by=_lan(db, f.uploaded_by_id), uploaded_at=f.uploaded_at)
+
+
+@router.get("/{kb_id}/approvals", response_model=list[ApprovalFileOut], responses={**DENIED, **MISSING})
+@Can(P.KB_VIEW, at=KB)
+def list_approvals(kb_id: uuid.UUID, db: Db) -> list[ApprovalFileOut]:
+    service.require_kb(db, kb_id)
+    return [_approval_out(db, f) for f in approvals.listed(db, kb_id)]
+
+
+@router.get("/{kb_id}/approvals/{file_id}/file", response_class=Response, responses={**DENIED, **MISSING})
+@Can(P.KB_VIEW, at=KB)
+def approval_file(kb_id: uuid.UUID, file_id: uuid.UUID, db: Db) -> Response:
+    service.require_kb(db, kb_id)
+    f = approvals.get(db, kb_id, file_id)
+    disposition = f"inline; filename*=utf-8''{urllib.parse.quote(f.file_name)}"
+    return Response(f.content, media_type=f.content_type,
+                    headers={"Content-Disposition": disposition, "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/{kb_id}/approvals", status_code=status.HTTP_201_CREATED, response_model=list[ApprovalFileOut],
+             responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
+@Can(P.KB_MANAGE, at=KB)
+def add_approvals(kb_id: uuid.UUID, db: Db, p: CurrentUser,
+                  files: Annotated[list[UploadFile] | None, File()] = None) -> list[ApprovalFileOut]:
+    _, node = service.require_kb(db, kb_id)
+    me = users.actor(db, p.lan_id)
+    rows = approvals.add(db, me, kb_id, node, approvals.read_uploads([(f.filename or "", f.file) for f in files or []]))
+    db.commit()
+    return [_approval_out(db, f) for f in rows]
+
+
+@router.delete("/{kb_id}/approvals/{file_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response,
+               responses={**DENIED, **MISSING, 409: {"description": "The last approval file"}})
+@Can(P.KB_CREATE, at=ROOT)
+@Can(P.KB_MANAGE, at=KB)
+def remove_approval(kb_id: uuid.UUID, file_id: uuid.UUID, db: Db, p: CurrentUser) -> Response:
+    _, node = service.require_kb(db, kb_id)
+    approvals.remove(db, users.actor(db, p.lan_id), kb_id, node, file_id)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --------------------------------------------------------------------------- sharing (members)
+
+
+def _member_out(db, g) -> MemberOut:
+    if g.user_id is not None:
+        u = db.get(User, g.user_id)
+        principal = dict(principal_type="USER", principal=u.lan_id, principal_name=u.display_name or u.lan_id)
+    else:
+        grp = db.get(UserGroup, g.group_id)
+        principal = dict(principal_type="GROUP", principal=grp.code, principal_name=grp.name)
+    return MemberOut(id=g.id, role=g.role_code, granted_by=_lan(db, g.granted_by_id), granted_at=g.granted_at, **principal)
+
+
+@router.get("/{kb_id}/members", response_model=list[MemberOut], responses={**DENIED, **MISSING})
+@Can(P.KB_VIEW, at=KB)
+def list_members(kb_id: uuid.UUID, db: Db) -> list[MemberOut]:
+    _, node = service.require_kb(db, kb_id)
+    return [_member_out(db, g) for g in members.listed(db, node)]
+
+
+@router.get("/{kb_id}/members/candidates", response_model=list[CandidateOut], responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
+@Can(P.KB_MANAGE, at=KB)
+def member_candidates(kb_id: uuid.UUID, db: Db, q: Annotated[str, Query(max_length=100)] = "") -> list[CandidateOut]:
+    _, node = service.require_kb(db, kb_id)
+    return [CandidateOut(type=t, id=i, name=n, detail=d) for t, i, n, d in members.candidates(db, node, q)]
+
+
+@router.post("/{kb_id}/members", status_code=status.HTTP_201_CREATED, response_model=MemberOut,
+             responses={**DENIED, **MISSING, 409: {"description": "Already has access"}})
+@Can(P.KB_CREATE, at=ROOT)
+@Can(P.KB_MANAGE, at=KB)
+def share_kb(kb_id: uuid.UUID, body: MemberIn, db: Db, p: CurrentUser) -> MemberOut:
+    _, node = service.require_kb(db, kb_id)
+    g = members.share(db, users.actor(db, p.lan_id), node, members.resolve(db, body.lan_id, body.group), body.role)
+    db.commit()
+    return _member_out(db, g)
+
+
+@router.patch("/{kb_id}/members/{grant_id}", response_model=MemberOut,
+              responses={**DENIED, **MISSING, 409: {"description": "The last owner"}})
+@Can(P.KB_CREATE, at=ROOT)
+@Can(P.KB_MANAGE, at=KB)
+def change_member(kb_id: uuid.UUID, grant_id: int, body: MemberPatch, db: Db, p: CurrentUser) -> MemberOut:
+    _, node = service.require_kb(db, kb_id)
+    g = members.change(db, users.actor(db, p.lan_id), node, grant_id, body.role)
+    db.commit()
+    return _member_out(db, g)
+
+
+@router.delete("/{kb_id}/members/{grant_id}", status_code=status.HTTP_204_NO_CONTENT, response_class=Response,
+               responses={**DENIED, **MISSING, 409: {"description": "The last owner"}})
+@Can(P.KB_CREATE, at=ROOT)
+@Can(P.KB_MANAGE, at=KB)
+def unshare_kb(kb_id: uuid.UUID, grant_id: int, db: Db, p: CurrentUser) -> Response:
+    _, node = service.require_kb(db, kb_id)
+    members.unshare(db, users.actor(db, p.lan_id), node, grant_id)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -12,6 +12,7 @@ from app.db.base import utcnow
 from app.db.session import new_session
 from app.knowledge_bases import scheduler, storage, sync, token
 from app.knowledge_bases.models import KnowledgeBase
+from tests.knowledge_bases.api import post_kb
 from tests.knowledge_bases.fake_graph import LIBRARY_URL, FakeGraph, FakeTokens
 
 
@@ -47,7 +48,7 @@ def _scope(fake, *entries):
 def _create(client, admin, fake, *entries, sync=True, **extra):
     """Create a knowledge base, then (unless sync=False) run its first sync: creating doesn't."""
     body = {"name": "Risk policies", "library_url": LIBRARY_URL, "scope": _scope(fake, *entries), **extra}
-    r = client.post("/api/knowledge-bases", headers=admin, json=body)
+    r = post_kb(client, admin, body)
     assert r.status_code == 201, r.text
     if not sync:
         return r.json()
@@ -164,7 +165,7 @@ def test_creating_does_not_start_a_sync(client, login, fake):
 
 def test_create_needs_a_name_and_a_selection(client, login, fake):
     admin = login("admin")
-    r = client.post("/api/knowledge-bases", headers=admin, json={
+    r = post_kb(client, admin, {
         "name": "X", "library_url": LIBRARY_URL, "scope": _scope(fake, ("-", "/Policies"))})
     assert r.status_code == 422
 
@@ -282,7 +283,7 @@ def test_the_whole_library_takes_everything_including_new_top_level_items(client
     admin = login("admin")
     whole = {"item_id": "root", "kind": "FOLDER", "mode": "INCLUDE", "path": ""}
     body = {"name": "Everything", "library_url": LIBRARY_URL, "scope": [whole, *_scope(fake, ("-", "/Drafts"))]}
-    kb = client.post("/api/knowledge-bases", headers=admin, json=body).json()
+    kb = post_kb(client, admin, body).json()
     _sync(client, admin, kb["id"])
     s = _statuses(client, admin, kb["id"])
     assert "/Policies/Credit.pdf" in s and "/Committee/Terms.docx" in s and "/Policies/Archive/Old.pdf" in s
@@ -297,7 +298,7 @@ def test_the_whole_library_takes_everything_including_new_top_level_items(client
 def test_a_whole_library_entry_must_be_the_root(client, login, fake):
     admin = login("admin")
     wrong = {"item_id": fake.find("/Policies"), "kind": "FOLDER", "mode": "INCLUDE", "path": ""}
-    r = client.post("/api/knowledge-bases", headers=admin, json={"name": "X", "library_url": LIBRARY_URL, "scope": [wrong]})
+    r = post_kb(client, admin, {"name": "X", "library_url": LIBRARY_URL, "scope": [wrong]})
     assert r.status_code == 422 and "whole library" in r.json()["detail"]
 
 

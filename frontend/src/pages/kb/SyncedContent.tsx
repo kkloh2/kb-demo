@@ -1,20 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { isWaiting, kbChecks, kbItemCheck, kbItemMarkdown, type KbCheck } from "../../api/docChecker";
 import { bytes, itemFile, listItems, type Item, type ItemStatus, type KbDetail as Kb } from "../../api/knowledgeBases";
-import { ApiError } from "../../api/http";
-import { Alert, ErrorMessage, useErrors } from "../../components/common";
+import { ErrorMessage, useErrors } from "../../components/common";
 import { timeAgo } from "../../lib/time";
-import { DownloadIcon, EyeIcon, FileIcon, SearchIcon } from "../../components/Icons";
+import { EyeIcon, FileIcon, ReportIcon, SearchIcon } from "../../components/Icons";
 import { Pager, usePagination } from "../../components/Pager";
 import { Select } from "../../components/Select";
-import { SideSheet } from "../../components/SideSheet";
 import { SortHeader, useSort } from "../../components/Sort";
+import { CheckSheet } from "../doc-checker/CheckSheet";
+import { FileViewer, VIEWABLE } from "./FileViewer";
 import { ItemStatusPill, itemLabel } from "./pills";
 
 /** Statuses a file in the knowledge base can have (Deleted files are no longer in it). */
 const STATUSES: ItemStatus[] = ["ADDED", "MODIFIED", "UNMODIFIED", "FAILED", "SKIPPED", "BLOCKED"];
-
-/** What the browser can show by itself in the viewer. */
-const VIEWABLE = /\.(pdf|png|jpe?g|gif|webp|txt)$/i;
 
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
@@ -24,17 +22,39 @@ function viewBlock(i: Item): string | null {
   return null;
 }
 
-/** Synced content: every file in the knowledge base, flattened, with a side viewer. */
+/** How often to look again while the document checker is still working on some files. */
+const CHECK_POLL_MS = 5000;
+
+/** The document checker's result can be opened once it has one (a score, or why it couldn't check). */
+const reportReady = (c: KbCheck | undefined) => !!c && !isWaiting(c);
+
+/** Synced content: every file in the knowledge base, flattened, with a side viewer and each
+ *  PDF or PowerPoint file's document check (scored in the background after each sync). */
 export function SyncedContentTab({ token, kb, onSessionEnded }: { token: string; kb: Kb; onSessionEnded: (m: string) => void }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
-  const [viewing, setViewing] = useState<Item | null>(null);
+  const [viewing, setViewing] = useState<{ item: Item; show: "file" | "report" } | null>(null);
+  const [checks, setChecks] = useState<Map<string, KbCheck>>(new Map());
   const { error, fail } = useErrors(onSessionEnded);
 
   useEffect(() => {
     listItems(token, kb.id).then(setItems).catch(fail);
   }, [token, kb.id, kb.last_sync_at, kb.running, fail]);
+
+  const loadChecks = useCallback(
+    () => kbChecks(token, kb.id).then((all) => setChecks(new Map(all.map((c) => [c.item_id, c])))).catch(fail),
+    [token, kb.id, fail],
+  );
+  useEffect(() => {
+    void loadChecks();
+  }, [loadChecks, kb.last_sync_at, kb.running]);
+  const checking = [...checks.values()].some(isWaiting);
+  useEffect(() => {
+    if (!checking) return;
+    const id = window.setInterval(() => void loadChecks(), CHECK_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [checking, loadChecks]);
 
   const filtered = useMemo(() => {
     const qy = query.trim().toLowerCase();
@@ -96,7 +116,7 @@ export function SyncedContentTab({ token, kb, onSessionEnded }: { token: string;
                   <col style={{ width: "130px" }} />
                   <col style={{ width: "100px" }} />
                   <col style={{ width: "175px" }} />
-                  <col style={{ width: "64px" }} />
+                  <col style={{ width: "96px" }} />
                 </colgroup>
                 <thead>
                   <tr>
@@ -113,8 +133,9 @@ export function SyncedContentTab({ token, kb, onSessionEnded }: { token: string;
                 <tbody>
                   {rows.map((i) => {
                     const blocked = viewBlock(i);
+                    const check = checks.get(i.item_id);
                     return (
-                      <tr key={i.item_id} className={viewing?.item_id === i.item_id ? "row--selected" : undefined}>
+                      <tr key={i.item_id} className={viewing?.item.item_id === i.item_id ? "row--selected" : undefined}>
                         <td>
                           <div className="item-name">
                             <span className="item-name__icon">
@@ -131,8 +152,12 @@ export function SyncedContentTab({ token, kb, onSessionEnded }: { token: string;
                         <td className="muted">{i.synced_at ? timeAgo(i.synced_at) : "—"}</td>
                         <td className="row-actions">
                           <button type="button" className="row-btn" aria-label={`View ${i.name}`}
-                            disabled={blocked !== null} onClick={() => setViewing(i)}>
+                            disabled={blocked !== null} onClick={() => setViewing({ item: i, show: "file" })}>
                             <EyeIcon />
+                          </button>
+                          <button type="button" className="row-btn" aria-label={`Open the document check for ${i.name}`}
+                            disabled={!reportReady(check)} onClick={() => setViewing({ item: i, show: "report" })}>
+                            <ReportIcon />
                           </button>
                         </td>
                       </tr>
@@ -145,64 +170,15 @@ export function SyncedContentTab({ token, kb, onSessionEnded }: { token: string;
           )}
         </>
       )}
-      {viewing && <FileViewer key={viewing.item_id} token={token} kbId={kb.id} item={viewing} onClose={close}
-        onSessionEnded={onSessionEnded} />}
-    </section>
-  );
-}
-
-/** The file in the side sheet: fetched with the session's token, shown by the browser's own viewer. */
-function FileViewer({ token, kbId, item, onClose, onSessionEnded }: {
-  token: string; kbId: string; item: Item; onClose: () => void; onSessionEnded: (m: string) => void;
-}) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    let made: string | null = null;
-    itemFile(token, kbId, item.item_id)
-      .then((blob) => {
-        if (!live) return;
-        made = URL.createObjectURL(blob);
-        setUrl(made);
-      })
-      .catch((e) => {
-        if (!live) return;
-        if (e instanceof ApiError && e.status === 401) onSessionEnded(e.message);
-        else setError(e instanceof Error ? e.message : "Couldn't open the file.");
-      });
-    return () => {
-      live = false;
-      if (made) URL.revokeObjectURL(made);
-    };
-  }, [token, kbId, item.item_id, onSessionEnded]);
-
-  function download() {
-    if (!url) return;
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = item.name;
-    a.click();
-  }
-
-  return (
-    <SideSheet title={item.name} icon={<FileIcon />} onClose={onClose}
-      actions={
-        <button type="button" className="icon-btn" aria-label={`Download ${item.name}`} disabled={!url}
-          onClick={download}>
-          <DownloadIcon />
-        </button>
-      }>
-      {error ? (
-        <div className="side-sheet__message">
-          <Alert>{error}</Alert>
-        </div>
-      ) : !url ? (
-        <p className="admin-message">Loading…</p>
-      ) : (
-        <iframe className="side-sheet__frame" src={url} title={item.name} />
+      {viewing?.show === "file" && <FileViewer key={viewing.item.item_id} name={viewing.item.name}
+        load={() => itemFile(token, kb.id, viewing.item.item_id)} onClose={close} onSessionEnded={onSessionEnded} />}
+      {viewing?.show === "report" && (
+        <CheckSheet key={`report:${viewing.item.item_id}`} title={viewing.item.name}
+          version={`${checks.get(viewing.item.item_id)?.status}:${checks.get(viewing.item.item_id)?.finished_at}`}
+          load={() => kbItemCheck(token, kb.id, viewing.item.item_id)}
+          loadMarkdown={() => kbItemMarkdown(token, kb.id, viewing.item.item_id)}
+          onClose={close} onSessionEnded={onSessionEnded} />
       )}
-    </SideSheet>
+    </section>
   );
 }

@@ -11,6 +11,8 @@ also has its own KNOWLEDGE_BASE node in app.users (node_id), which holds its nam
     kb_item            every folder and file seen in the selection, with its current status
     kb_sync_run        one row per sync, with counts per status
     kb_sync_item       what happened to each item in a run (the sync report)
+    kb_approval_file   the approval evidence for the knowledge base (at least one; the files
+                       themselves, kept here in the database, never copied to storage)
 
 Item statuses:
     available     ADDED (new, downloaded), MODIFIED (changed, downloaded again), UNMODIFIED
@@ -24,8 +26,8 @@ Access comes from the node's grants (app.users): OWNER changes and syncs, VIEWER
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, Uuid
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import CheckConstraint, ForeignKey, Index, LargeBinary, String, UniqueConstraint, Uuid
+from sqlalchemy.orm import Mapped, deferred, mapped_column
 
 from app.db.base import Base, UTCDateTime, utcnow, uuid7
 
@@ -157,3 +159,20 @@ class KbSyncItem(Base):
     size: Mapped[int | None] = mapped_column()
     status: Mapped[str] = mapped_column(String(16))
     error: Mapped[str | None] = mapped_column(String(1024))
+
+
+class KbApprovalFile(Base):
+    """One file of a knowledge base's approval evidence. The content is loaded only when asked for."""
+
+    __tablename__ = "kb_approval_file"
+    __table_args__ = (Index("ix_kb_approval_file_kb", "kb_id", "uploaded_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    kb_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("knowledge_base.id", ondelete="CASCADE"))
+    file_name: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(128))
+    size: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64))
+    content: Mapped[bytes] = deferred(mapped_column(LargeBinary, nullable=False))
+    uploaded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    uploaded_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

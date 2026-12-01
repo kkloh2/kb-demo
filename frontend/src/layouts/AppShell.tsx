@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { myAccess, type Module, type MyAccess } from "../api/access";
 import type { User } from "../api/auth";
 import { ApiError } from "../api/http";
-import { BookIcon, ModuleIcon, SettingsIcon } from "../components/Icons";
+import { BookIcon, DocCheckIcon, ModuleIcon, SettingsIcon } from "../components/Icons";
 import { Sidebar, type NavItem } from "../components/Sidebar";
 import { AdminPage } from "../pages/AdminPage";
+import { DocCheckerPage } from "../pages/doc-checker/DocCheckerPage";
 import { KnowledgeBasesPage } from "../pages/kb/KnowledgeBasesPage";
 import { NoAccessPage } from "../pages/NoAccessPage";
 import "../styles/shell.css";
@@ -12,7 +13,7 @@ import "../styles/shell.css";
 const COLLAPSED_KEY = "dh.sidebarCollapsed";
 
 /** Icons the server may name for a module (source_system.icon). */
-const ICONS: Record<string, ReactNode> = { settings: <SettingsIcon />, book: <BookIcon /> };
+const ICONS: Record<string, ReactNode> = { settings: <SettingsIcon />, book: <BookIcon />, "doc-check": <DocCheckIcon /> };
 
 export interface ModulePageProps {
   token: string;
@@ -28,6 +29,7 @@ export interface ModulePageProps {
 const PAGES: Record<string, (p: ModulePageProps) => ReactNode> = {
   ADMINISTRATION: (p) => <AdminPage {...p} />,
   KNOWLEDGE_BASES: (p) => <KnowledgeBasesPage {...p} />,
+  DOC_CHECKER: (p) => <DocCheckerPage {...p} />,
 };
 
 function readCollapsed(): boolean {

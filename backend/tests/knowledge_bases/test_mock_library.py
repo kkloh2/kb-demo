@@ -7,6 +7,7 @@ import pytest
 
 from app.core.config import get_settings
 from app.knowledge_bases import storage
+from tests.knowledge_bases.api import post_kb
 
 LINK = "https://test"
 
@@ -62,7 +63,7 @@ def test_sync_copies_the_selection_and_follows_changes(client, login, mock_dir):
     archive = _browse(client, admin, policies["item_id"])[0]
     scope = [{"item_id": policies["item_id"], "kind": "FOLDER", "mode": "INCLUDE", "path": "/Policies"},
              {"item_id": archive["item_id"], "kind": "FOLDER", "mode": "EXCLUDE", "path": "/Policies/Archive"}]
-    kb = client.post("/api/knowledge-bases", headers=admin, json={"name": "Risk", "library_url": LINK, "scope": scope}).json()
+    kb = post_kb(client, admin, {"name": "Risk", "library_url": LINK, "scope": scope}).json()
     client.post(f"/api/knowledge-bases/{kb['id']}/sync", headers=admin)
     kb = client.get(f"/api/knowledge-bases/{kb['id']}", headers=admin).json()
     assert kb["files"] == {"ADDED": 1}
@@ -88,7 +89,7 @@ def test_sync_copies_the_selection_and_follows_changes(client, login, mock_dir):
 def test_a_missing_mock_folder_fails_the_sync_cleanly(client, login, mock_dir):
     admin = login("admin")
     top = _browse(client, admin, "root")
-    kb = client.post("/api/knowledge-bases", headers=admin, json={
+    kb = post_kb(client, admin, {
         "name": "Notes", "library_url": LINK,
         "scope": [{"item_id": top[1]["item_id"], "kind": "FILE", "mode": "INCLUDE", "path": "/Notes.txt"}]}).json()
     shutil.rmtree(mock_dir)

@@ -108,7 +108,7 @@ def test_everyone_counts_for_every_active_user(client, login, demo):
     _grant(client, admin, demo["root"], "USER", group="EVERYONE")
     _grant(client, admin, demo["a"], "VIEWER", group="EVERYONE")
     assert _perms("analyst", demo["a"]) == {"demo.item.view"}
-    assert _modules(client, analyst) == ["DEMO"]
+    assert _modules(client, analyst) == ["DEMO", "DOC_CHECKER"]
     client.post("/api/users/analyst/deactivate", headers=admin)
     assert _perms("analyst", demo["a"]) == frozenset()
 
@@ -137,11 +137,11 @@ def test_deleted_nodes_count_for_nothing(client, login, demo):
 def test_a_change_applies_to_the_next_request_without_signing_in_again(client, login, demo):
     admin = login("admin")
     analyst = login("analyst")
-    assert _modules(client, analyst) == []
+    assert _modules(client, analyst) == ["DOC_CHECKER"]  # open to everyone
     gid = _grant(client, admin, demo["root"], "USER", lan_id="analyst").json()["id"]
-    assert _modules(client, analyst) == ["DEMO"]  # same token
+    assert _modules(client, analyst) == ["DEMO", "DOC_CHECKER"]  # same token
     client.delete(f"/api/nodes/{demo['root']}/grants/{gid}", headers=admin)
-    assert _modules(client, analyst) == []
+    assert _modules(client, analyst) == ["DOC_CHECKER"]  # open to everyone
 
 
 # --------------------------------------------------------------------------- navigation and the auto USER grant
@@ -150,14 +150,14 @@ def test_a_change_applies_to_the_next_request_without_signing_in_again(client, l
 def test_modules_are_in_navigation_order(client, login, demo):
     admin = login("admin")
     _grant(client, admin, demo["root"], "USER", lan_id="admin")
-    assert _modules(client, admin) == ["DEMO", "KNOWLEDGE_BASES", "ADMINISTRATION"]  # nav_order 10, 20, 90
+    assert _modules(client, admin) == ["DEMO", "KNOWLEDGE_BASES", "DOC_CHECKER", "ADMINISTRATION"]  # nav_order 10, 20, 30, 90
 
 
 def test_a_grant_below_the_root_adds_user_at_the_root(client, login, demo):
     admin = login("admin")
     analyst = login("analyst")
     _grant(client, admin, demo["a"], "VIEWER", lan_id="analyst")
-    assert _modules(client, analyst) == ["DEMO"]
+    assert _modules(client, analyst) == ["DEMO", "DOC_CHECKER"]
     root_grants = client.get(f"/api/nodes/{demo['root']}/grants", headers=admin).json()
     assert [(g["principal"], g["role"], g["source"], g["granted_by"]) for g in root_grants] == [
         ("analyst", "USER", "AUTO", "admin")]
@@ -178,7 +178,7 @@ def test_removing_the_node_grant_keeps_the_auto_user_grant(client, login, demo):
     analyst = login("analyst")
     gid = _grant(client, admin, demo["a"], "VIEWER", lan_id="analyst").json()["id"]
     client.delete(f"/api/nodes/{demo['a']}/grants/{gid}", headers=admin)
-    assert _modules(client, analyst) == ["DEMO"]
+    assert _modules(client, analyst) == ["DEMO", "DOC_CHECKER"]
 
 
 def test_the_auto_grant_is_audited(client, login, demo):
@@ -207,7 +207,7 @@ def test_admin_sees_where_a_users_access_comes_from(client, login, demo):
     _grant(client, admin, demo["b"], "EDITOR", group="EVERYONE")
     _grant(client, admin, demo["b"], "VIEWER", lan_id="analyst")
     a = client.get("/api/users/analyst/access", headers=admin).json()
-    assert a["modules"] == ["DEMO"]
+    assert a["modules"] == ["DEMO", "DOC_CHECKER"]
     assert a["groups"] == [{"code": "RISK_MANAGERS", "name": "Risk Managers", "is_owner": True}]
     seen = {(g["node_name"], g["role"], g["via"], g["source"]) for g in a["grants"]}
     assert {("Item A", "VIEWER", "RISK_MANAGERS", "MANUAL"), ("Item B", "EDITOR", "EVERYONE", "MANUAL"),
@@ -237,7 +237,7 @@ def test_admins_through_a_group_count(client, login):
     gid = next(g["id"] for g in client.get(f"/api/nodes/{root}/grants", headers=admin).json() if g["principal"] == "admin")
     assert client.delete(f"/api/nodes/{root}/grants/{gid}", headers=admin).status_code == 204
     analyst = login("analyst")
-    assert _modules(client, analyst) == ["ADMINISTRATION"]
+    assert _modules(client, analyst) == ["DOC_CHECKER", "ADMINISTRATION"]
     # the group now holds the only ADMIN: its last active member can't leave, and it can't be deleted
     assert client.delete("/api/groups/platform_admins/members/analyst", headers=analyst).status_code == 409
     assert client.delete("/api/groups/platform_admins", headers=analyst).status_code == 409

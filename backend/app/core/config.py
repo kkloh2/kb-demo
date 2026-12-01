@@ -97,6 +97,14 @@ class Settings(BaseSettings):
     knowledge_base_scheduler: bool = True  # run the DAILY syncs in the background
     knowledge_base_timezone: str = "Asia/Singapore"  # the clock a daily sync's time and days are read on
     knowledge_base_sync_inline: bool = False  # tests: run syncs inside the request instead of a thread
+    # Document checker (app/doc_checker): scores how AI-friendly a PDF or PowerPoint file is. Each
+    # check runs in its own process, a few at a time, in the background.
+    doc_checker_dir: Path | None = None  # uploads wait here until checked; default backend/data/doc-checker
+    doc_checker_max_mb: int = 50  # largest file that can be uploaded
+    doc_checker_max_pages: int | None = None  # check at most this many pages of a long PDF (None: all)
+    doc_checker_timeout_seconds: int = 300  # a check that takes longer is stopped and marked failed
+    doc_checker_workers: int = 1  # checks run at the same time
+    doc_checker_worker: bool = True  # run the background worker (tests run checks explicitly)
 
     @model_validator(mode="after")
     def _require_real_secret_outside_dev(self) -> "Settings":
