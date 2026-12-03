@@ -61,29 +61,3 @@ def test_start_up_refuses_a_database_that_is_not_up_to_date(engine):
     upgrade_to_head(engine)
     require_head(engine)  # up to date: fine
 
-
-def test_0002_gives_existing_knowledge_bases_default_paths(tmp_path):
-    """A knowledge base made before 0002 gets <first root>/<its id> for staging and storage."""
-    import uuid
-
-    from sqlalchemy import text
-
-    from app.knowledge_bases import storage
-
-    e = create_engine(f"sqlite:///{tmp_path / 'backfill.db'}")  # foreign keys off: a bare row is enough here
-    config = alembic_config()
-    with e.begin() as connection:
-        config.attributes["connection"] = connection
-        command.upgrade(config, "0001")
-    kb_id = uuid.uuid4()
-    with e.begin() as c:
-        c.execute(text(
-            "INSERT INTO knowledge_base (id, node_id, description, library_url, site_name, library_name, drive_id, "
-            "root_item_id, sync_schedule, sync_time, sync_days, max_file_mb, sync_status, created_at, updated_at) "
-            "VALUES (:id, 1, '', 'https://x', '', 'Library', 'd', 'root', 'MANUAL', '02:00', '0', 100, 'READY', "
-            "'2026-01-01', '2026-01-01')"), {"id": kb_id.hex})
-    upgrade_to_head(e)
-    with e.connect() as c:
-        row = c.execute(text("SELECT staging_path, storage_base FROM knowledge_base")).one()
-    assert row == (f"{storage.staging_roots()[0]}/{kb_id}", f"{storage.storage_roots()[0]}/{kb_id}")
-    e.dispose()

@@ -1,0 +1,486 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Enterprise Data &amp; Knowledge Portal ERD</title>
+<style>body{margin:0;background:#fff;font-family:'Open Sans',Arial,sans-serif} #d{padding:24px;display:inline-block}</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+</head><body><div id="d"><pre class="mermaid">
+erDiagram
+    approval_task ||--o{ approval_decision : "task_id"
+    approval_request ||--o{ approval_decision : "request_id"
+    users o|--o{ approval_decision : "decided_by_id"
+    hierarchy_node ||--o{ approval_request : "node_id"
+    users o|--o{ approval_request : "maker_id"
+    users o|--o{ approval_request : "submitted_by_id"
+    users o|--o{ approval_request : "last_submitted_by_id"
+    workflow_instance o|--o{ approval_request : "workflow_instance_id"
+    approval_request ||--o{ approval_task : "request_id"
+    step_instance o|--o{ approval_task : "step_instance_id"
+    hierarchy_node ||--o{ approval_task : "node_id"
+    user_group o|--o{ approval_task : "group_id"
+    users o|--o{ approval_task : "submitted_by_id"
+    users o|--o{ audit_event : "actor_id"
+    hierarchy_node o|--o{ audit_event : "node_id"
+    users o|--o{ doc_check : "created_by_id"
+    knowledge_base o|--o{ doc_check : "kb_id"
+    user_group ||--o{ group_member : "group_id"
+    users ||--o{ group_member : "user_id"
+    users o|--o{ group_member : "added_by_id"
+    source_system ||--o{ hierarchy_level : "system_code"
+    hierarchy_level ||--o{ hierarchy_level : "system_code"
+    hierarchy_level o|--o{ hierarchy_level : "parent_type"
+    hierarchy_node ||--o{ hierarchy_node : "system_code"
+    hierarchy_level ||--o{ hierarchy_node : "system_code"
+    hierarchy_level ||--o{ hierarchy_node : "node_type"
+    hierarchy_node o|--o{ hierarchy_node : "parent_id"
+    users o|--o{ hierarchy_node : "created_by_id"
+    knowledge_base ||--o{ kb_approval_file : "kb_id"
+    users o|--o{ kb_approval_file : "uploaded_by_id"
+    knowledge_base ||--o{ kb_item : "kb_id"
+    kb_sync_run o|--o{ kb_item : "last_run_id"
+    knowledge_base ||--o{ kb_scope : "kb_id"
+    kb_sync_run ||--o{ kb_sync_item : "run_id"
+    knowledge_base ||--o{ kb_sync_run : "kb_id"
+    users o|--o{ kb_sync_run : "started_by_id"
+    hierarchy_node ||--o{ knowledge_base : "node_id"
+    users o|--o{ knowledge_base : "created_by_id"
+    users o|--o{ knowledge_base : "updated_by_id"
+    hierarchy_node ||--o{ node_grant : "node_id"
+    role ||--o{ node_grant : "system_code"
+    hierarchy_node ||--o{ node_grant : "system_code"
+    hierarchy_node ||--o{ node_grant : "node_type"
+    role ||--o{ node_grant : "node_type"
+    users o|--o{ node_grant : "user_id"
+    user_group o|--o{ node_grant : "group_id"
+    role ||--o{ node_grant : "role_code"
+    users o|--o{ node_grant : "granted_by_id"
+    source_system ||--o{ permission : "system_code"
+    hierarchy_level ||--o{ role : "system_code"
+    hierarchy_level ||--o{ role : "node_type"
+    permission ||--o{ role_permission : "system_code"
+    role ||--o{ role_permission : "system_code"
+    role ||--o{ role_permission : "node_type"
+    role ||--o{ role_permission : "role_code"
+    permission ||--o{ role_permission : "permission_code"
+    hierarchy_node ||--o{ space : "node_id"
+    users o|--o{ space : "created_by_id"
+    users o|--o{ space : "updated_by_id"
+    space ||--o{ space_document : "space_id"
+    users o|--o{ space_document : "maker_id"
+    users o|--o{ space_document : "deleted_by_id"
+    space_document ||--o{ space_document_version : "document_id"
+    users o|--o{ space_document_version : "uploaded_by_id"
+    users o|--o{ space_document_version : "discarded_by_id"
+    space ||--o{ space_knowledge_base : "space_id"
+    knowledge_base ||--o{ space_knowledge_base : "kb_id"
+    users o|--o{ space_knowledge_base : "connected_by_id"
+    space o|--o{ space_metadata_field : "space_id"
+    space_document o|--o{ space_metadata_field : "document_id"
+    users o|--o{ space_metadata_field : "created_by_id"
+    space_metadata_field ||--o{ space_metadata_value : "field_id"
+    space o|--o{ space_metadata_value : "space_id"
+    space_document o|--o{ space_metadata_value : "document_id"
+    users o|--o{ space_metadata_value : "set_by_id"
+    workflow_instance ||--o{ step_instance : "workflow_instance_id"
+    users o|--o{ user_group : "created_by_id"
+    hierarchy_node ||--o{ workflow_binding : "node_id"
+    workflow_definition ||--o{ workflow_binding : "workflow_definition_id"
+    users o|--o{ workflow_binding : "bound_by_id"
+    users o|--o{ workflow_definition : "created_by_id"
+    workflow_version ||--o{ workflow_instance : "workflow_version_id"
+    hierarchy_node ||--o{ workflow_instance : "node_id"
+    workflow_definition ||--o{ workflow_version : "workflow_definition_id"
+    users o|--o{ workflow_version : "published_by_id"
+    space_document ||..o{ approval_request : "subject_id (logical)"
+    approval_request ||..o{ workflow_instance : "subject_id (logical)"
+    approval_request ||..o{ space_document : "latest_approval_request_id (logical)"
+    approval_request ||..o{ space_document_version : "approval_request_id (logical)"
+    kb_item ||..o{ doc_check : "item_id (logical)"
+    users ||..o{ auth_sessions : "lan_id (logical)"
+    approval_decision {
+        uuid id PK
+        uuid task_id FK, UK
+        uuid request_id FK
+        int round
+        string decision
+        text comment
+        int decided_by_id FK
+        timestamptz decided_at
+    }
+    approval_request {
+        uuid id PK
+        string kind
+        string subject_id "logical: space_document"
+        int subject_version
+        int node_id FK
+        string title
+        string status
+        int round
+        int maker_id FK
+        int submitted_by_id FK
+        timestamptz submitted_at
+        int last_submitted_by_id FK
+        timestamptz last_submitted_at
+        uuid workflow_instance_id FK
+        timestamptz completed_at
+        json details
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    approval_task {
+        uuid id PK
+        uuid request_id FK
+        int round
+        string name
+        uuid step_instance_id FK
+        int node_id FK
+        string role_code
+        int group_id FK
+        string status
+        string outcome
+        int submitted_by_id FK
+        timestamptz created_at
+        timestamptz completed_at
+    }
+    audit_event {
+        int id PK
+        timestamptz at
+        int actor_id FK
+        string action
+        string system_code
+        int node_id FK
+        string target_type
+        string target_id
+        json details
+    }
+    auth_sessions {
+        string id PK
+        string lan_id "logical: users"
+        timestamptz issued_at
+        timestamptz expires_at
+        timestamptz revoked_at
+        string revoked_reason
+        string ip_address
+        string user_agent
+    }
+    doc_check {
+        uuid id PK
+        string source
+        string file_name
+        string file_type
+        int size
+        string status
+        int score
+        string grade
+        int units
+        string unit_name
+        text report
+        text markdown
+        string error
+        int created_by_id FK
+        timestamptz created_at
+        timestamptz started_at
+        timestamptz finished_at
+        uuid kb_id FK
+        string item_id "logical: kb_item"
+        string version_tag
+    }
+    group_member {
+        int group_id PK, FK
+        int user_id PK, FK
+        bool is_owner
+        int added_by_id FK
+        timestamptz added_at
+    }
+    hierarchy_level {
+        string system_code PK, FK
+        string node_type PK
+        string parent_type FK
+    }
+    hierarchy_node {
+        int id PK
+        string system_code FK
+        string node_type FK
+        int parent_id FK
+        string code
+        string name
+        int created_by_id FK
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz deleted_at
+    }
+    kb_approval_file {
+        uuid id PK
+        uuid kb_id FK
+        string file_name
+        string content_type
+        int size
+        string sha256
+        largebinary content
+        int uploaded_by_id FK
+        timestamptz uploaded_at
+    }
+    kb_item {
+        int id PK
+        uuid kb_id FK
+        string item_id
+        string kind
+        string name
+        string path
+        int size
+        string version_tag
+        timestamptz modified_at
+        string status
+        string error
+        bool has_local_copy
+        timestamptz synced_at
+        uuid last_run_id FK
+    }
+    kb_scope {
+        uuid kb_id PK, FK
+        string item_id PK
+        string kind
+        string mode
+        string path
+    }
+    kb_sync_item {
+        uuid run_id PK, FK
+        string item_id PK
+        string path
+        int size
+        string status
+        string error
+    }
+    kb_sync_run {
+        uuid id PK
+        uuid kb_id FK
+        string trigger
+        int started_by_id FK
+        timestamptz started_at
+        timestamptz finished_at
+        string status
+        string error
+        int added
+        int modified
+        int unmodified
+        int deleted
+        int failed
+        int skipped
+        int blocked
+    }
+    knowledge_base {
+        uuid id PK
+        int node_id FK, UK
+        string description
+        string library_url
+        string site_name
+        string library_name
+        string drive_id
+        string root_item_id
+        string staging_path UK
+        string storage_base UK
+        string sync_schedule
+        string sync_time
+        string sync_days
+        int max_file_mb
+        string sync_status
+        timestamptz last_sync_at
+        timestamptz next_sync_at
+        int created_by_id FK
+        timestamptz created_at
+        timestamptz updated_at
+        int updated_by_id FK
+    }
+    node_grant {
+        int id PK
+        int node_id FK
+        string system_code FK
+        string node_type FK
+        int user_id FK
+        int group_id FK
+        string role_code FK
+        string source
+        int granted_by_id FK
+        timestamptz granted_at
+        timestamptz expires_at
+    }
+    permission {
+        string system_code PK, FK
+        string code PK
+        string name
+    }
+    role {
+        string system_code PK, FK
+        string node_type PK, FK
+        string code PK
+        string name
+        string description
+    }
+    role_permission {
+        string system_code PK, FK
+        string node_type PK, FK
+        string role_code PK, FK
+        string permission_code PK, FK
+    }
+    source_system {
+        string code PK
+        string name
+        string icon
+        int nav_order
+        bool in_nav
+        timestamptz created_at
+    }
+    space {
+        uuid id PK
+        int node_id FK, UK
+        string description
+        int created_by_id FK
+        timestamptz created_at
+        int updated_by_id FK
+        timestamptz updated_at
+    }
+    space_document {
+        uuid id PK
+        uuid space_id FK
+        string folder
+        string filename
+        string content_type
+        int size_bytes
+        string storage_path
+        string content_hash
+        string status
+        int maker_id FK
+        uuid latest_approval_request_id "logical: approval_request"
+        timestamptz submitted_at
+        int version
+        int approved_version
+        int deleted_by_id FK
+        timestamptz deleted_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    space_document_version {
+        uuid id PK
+        uuid document_id FK
+        int number
+        string filename
+        string content_type
+        int size_bytes
+        string storage_path
+        string content_hash
+        string status
+        int uploaded_by_id FK
+        uuid approval_request_id "logical: approval_request"
+        int restored_from
+        json metadata_snapshot
+        timestamptz submitted_at
+        timestamptz superseded_at
+        timestamptz discarded_at
+        int discarded_by_id FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    space_knowledge_base {
+        uuid id PK
+        uuid space_id FK
+        uuid kb_id FK
+        int connected_by_id FK
+        timestamptz connected_at
+    }
+    space_metadata_field {
+        uuid id PK
+        uuid space_id FK
+        uuid document_id FK
+        string key
+        string label
+        bool overridable
+        int position
+        int created_by_id FK
+        timestamptz created_at
+    }
+    space_metadata_value {
+        uuid id PK
+        uuid field_id FK
+        uuid space_id FK
+        uuid document_id FK
+        text value
+        string source
+        bool frozen
+        int set_by_id FK
+        timestamptz set_at
+    }
+    step_instance {
+        uuid id PK
+        uuid workflow_instance_id FK
+        int round
+        string step_id
+        string step_type
+        string status
+        string outcome
+        json detail
+        timestamptz started_at
+        timestamptz completed_at
+    }
+    user_group {
+        int id PK
+        string code UK
+        string name
+        string kind
+        string description
+        int created_by_id FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    users {
+        int id PK
+        string lan_id UK
+        string display_name
+        string email
+        string department
+        string title
+        string status
+        timestamptz deactivated_at
+        timestamptz last_login_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    workflow_binding {
+        uuid id PK
+        int node_id FK
+        string kind
+        uuid workflow_definition_id FK
+        int bound_by_id FK
+        timestamptz bound_at
+    }
+    workflow_definition {
+        uuid id PK
+        string code UK
+        string name
+        string kind
+        int created_by_id FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    workflow_instance {
+        uuid id PK
+        uuid workflow_version_id FK
+        string subject_type
+        string subject_id "logical: approval_request"
+        int node_id FK
+        int round
+        string current_step
+        string status
+        string outcome
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    workflow_version {
+        uuid id PK
+        uuid workflow_definition_id FK
+        int version
+        json definition
+        int published_by_id FK
+        timestamptz published_at
+    }
+</pre></div>
+<script>mermaid.initialize({startOnLoad: true, theme: "neutral", er: {useMaxWidth: false}, maxTextSize: 200000});</script>
+</body></html>
