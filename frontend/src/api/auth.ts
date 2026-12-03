@@ -36,7 +36,7 @@ export async function login(body: LoginRequest): Promise<LoginResponse> {
       body: JSON.stringify(body),
     });
   } catch {
-    throw new Error("Can't reach Data Hub. Check your connection and try again.");
+    throw new Error("Can't reach Enterprise Data & Knowledge Portal. Check your connection and try again.");
   }
   if (!res.ok) throw new Error((await errorDetail(res)) ?? `Sign-in failed (${res.status})`);
   return res.json();

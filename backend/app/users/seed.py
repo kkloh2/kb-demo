@@ -1,10 +1,12 @@
 """Reference data every database needs, applied at every start-up.
 
     sync_catalog       make source_system, hierarchy_level, permission, role and role_permission
-                       match catalog.py; create each system's ROOT node and the EVERYONE group;
-                       give EVERYONE each system's everyone_role at its root
-    seed_admins        when nobody active holds ADMIN at the Administration root, give it to the
-                       LAN IDs in settings.bootstrap_admins (how the first administrator gets in)
+                       match catalog.py; create each system's ROOT node and the built-in groups
+                       (EVERYONE, Admin); give EVERYONE each system's everyone_role at its root (again
+                       if someone removed it); remove grants of the retired ROOT ADMIN role (being an
+                       administrator is being in the Admin group now)
+    seed_admins        while the Admin group has no active member, put the LAN IDs in
+                       settings.bootstrap_admins in it (how the first administrator gets in)
 
 There is no demo data: people come from the directory when they sign in.
 """
@@ -20,6 +22,7 @@ from app.users import access, catalog
 from app.users.models import (
     GrantSource,
     GroupKind,
+    GroupMember,
     HierarchyLevel,
     HierarchyNode,
     NodeGrant,
@@ -73,6 +76,7 @@ def sync_catalog(db: Session) -> None:
         for (sc, nt, code), r in wanted_roles.items() for p in r.permissions
     )
     db.flush()
+    _retire_admin_role(db)
     _remove_stale(db, wanted_roles)
 
     for s in catalog.systems():
@@ -85,7 +89,12 @@ def sync_catalog(db: Session) -> None:
 
     if db.scalar(select(UserGroup).where(UserGroup.kind == GroupKind.EVERYONE)) is None:
         db.add(UserGroup(code=catalog.EVERYONE, name="Everyone", kind=GroupKind.EVERYONE,
-                         description="Every active Data Hub user. Built in; it has no member list."))
+                         description="Every active Enterprise Data & Knowledge Portal user. Built in; it has no member list."))
+    db.flush()
+    if db.scalar(select(UserGroup).where(UserGroup.kind == GroupKind.ADMINS)) is None:
+        db.add(UserGroup(code=catalog.ADMINS, name="Admin", kind=GroupKind.ADMINS,
+                         description="Administrators of every system: they create, see, change and share everything. "
+                                     "Built in; administrators manage its members."))
     db.flush()
 
     everyone = access.Principal(group=access.everyone_group(db))
@@ -94,6 +103,18 @@ def sync_catalog(db: Session) -> None:
             root = access.root_node(db, s.code)
             if access._existing(db, root, everyone, s.everyone_role) is None:
                 access.grant(db, None, root, everyone, s.everyone_role, source=GrantSource.BOOTSTRAP)
+    db.flush()
+
+
+def _retire_admin_role(db: Session) -> None:
+    """Remove every grant of the old ROOT ADMIN role, to anyone (audited): administrators are the
+    Admin group's members now. Its role row then goes as a stale role."""
+    for g in db.scalars(select(NodeGrant).where(NodeGrant.node_type == catalog.ROOT,
+                                                NodeGrant.role_code == catalog.RETIRED_ROLE)).all():
+        who = {"user": db.get(User, g.user_id).lan_id} if g.user_id else {"group": db.get(UserGroup, g.group_id).code}
+        audit.record(db, "grant.removed", system_code=g.system_code, node_id=g.node_id, target_type="grant",
+                     target_id=g.id, role=g.role_code, source=g.source, reason="admin_role_retired", **who)
+        db.delete(g)
     db.flush()
 
 
@@ -117,40 +138,14 @@ def _remove_stale(db: Session, wanted_roles: dict) -> None:
 
 
 def seed_admins(db: Session) -> list[str]:
-    """For every system with a bootstrap role (Administration's ADMIN first): when nobody active
-    holds it at the system's root, give it to the LAN IDs in settings.bootstrap_admins. Returns the
-    LAN IDs made Administration administrators. The caller commits."""
-    given = _seed_admin_role(db)
-    for s in catalog.systems():
-        if s.bootstrap_role and s.code != catalog.ADMIN_SYSTEM:
-            _seed_system_role(db, s.code, s.bootstrap_role)
-    return given
-
-
-def _seed_system_role(db: Session, system_code: str, role: str) -> None:
-    """Give a system's bootstrap role to the (existing, active) bootstrap LAN IDs when nobody active holds it."""
-    root = access.root_node(db, system_code)
-    for g in db.scalars(select(NodeGrant).where(NodeGrant.node_id == root.id, NodeGrant.role_code == role)):
-        if g.group_id is not None:
-            return
-        holder = db.get(User, g.user_id)
-        if holder is not None and holder.active:
-            return
-    for lan_id in sorted({x.strip().lower() for x in get_settings().bootstrap_admins if x.strip()}):
-        user = db.scalar(select(User).where(User.lan_id == lan_id))
-        if user is not None and user.active:
-            who = access.Principal(user=user)
-            if access._existing(db, root, who, role) is None:
-                access.grant(db, None, root, who, role, source=GrantSource.BOOTSTRAP)
-
-
-def _seed_admin_role(db: Session) -> list[str]:
-    """When nobody active is an administrator, make the bootstrap LAN IDs administrators.
-    Missing users are created with their LAN ID as name; the directory fills in the rest at their
-    first sign-in. Returns the LAN IDs given ADMIN. The caller commits."""
-    if access.active_admin_ids(db):
+    """While the Admin group has no active member, put the LAN IDs in settings.bootstrap_admins in it.
+    Missing users are created with their LAN ID as name (the directory fills in the rest at their
+    first sign-in); inactive ones are reactivated. Returns the LAN IDs added. The caller commits."""
+    group = access.admins_group(db)
+    active = (select(GroupMember.user_id).join(User, User.id == GroupMember.user_id)
+              .where(GroupMember.group_id == group.id, User.status == UserStatus.ACTIVE).limit(1))
+    if db.scalar(active) is not None:
         return []
-    root = access.root_node(db, catalog.ADMIN_SYSTEM)
     given = []
     for lan_id in sorted({x.strip().lower() for x in get_settings().bootstrap_admins if x.strip()}):
         user = db.scalar(select(User).where(User.lan_id == lan_id))
@@ -162,8 +157,10 @@ def _seed_admin_role(db: Session) -> list[str]:
         elif not user.active:
             user.status, user.deactivated_at = UserStatus.ACTIVE, None
             audit.record(db, "user.reactivated", target_type="user", target_id=lan_id, user=lan_id, reason="bootstrap")
-        who = access.Principal(user=user)
-        if access._existing(db, root, who, catalog.ADMIN_ROLE) is None:
-            access.grant(db, None, root, who, catalog.ADMIN_ROLE, source=GrantSource.BOOTSTRAP)
+        if db.get(GroupMember, (group.id, user.id)) is None:
+            db.add(GroupMember(group_id=group.id, user_id=user.id, is_owner=False))
+            audit.record(db, "group.member.added", target_type="group", target_id=group.code, group=group.code,
+                         group_name=group.name, user=lan_id, reason="bootstrap")
         given.append(lan_id)
+    db.flush()
     return given

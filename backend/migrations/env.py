@@ -5,6 +5,7 @@ from logging.config import fileConfig
 from alembic import context
 
 from app.db.base import Base
+from app.db.migrations import broken_foreign_keys, check_foreign_keys, foreign_keys_off
 from app.db.session import get_engine, register_models
 
 config = context.config
@@ -37,10 +38,12 @@ def run_migrations_online() -> None:
         with context.begin_transaction():
             context.run_migrations()
         return
-    with get_engine().connect() as connection:
+    with get_engine().connect() as connection, foreign_keys_off(connection):  # see app.db.migrations
         context.configure(connection=connection, **OPTIONS)
         with context.begin_transaction():
+            before = broken_foreign_keys(connection)
             context.run_migrations()
+            check_foreign_keys(connection, before)
 
 
 if context.is_offline_mode():

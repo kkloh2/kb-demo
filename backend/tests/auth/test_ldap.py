@@ -167,9 +167,9 @@ def test_sign_in_through_ldap_end_to_end(client, ldap_dir):
 
 
 def test_ldap_settings_must_be_complete():
-    with pytest.raises(ValueError, match="DATAHUB_LDAP_SERVER_URL"):
+    with pytest.raises(ValueError, match="PORTAL_LDAP_SERVER_URL"):
         Settings(directory="ldap", ldap_search_base=PEOPLE)
-    with pytest.raises(ValueError, match="DATAHUB_LDAP_SEARCH_BASE"):
+    with pytest.raises(ValueError, match="PORTAL_LDAP_SEARCH_BASE"):
         Settings(directory="ldap", ldap_server_url="ldaps://ad.example.com")
     with pytest.raises(ValueError, match="lan_id"):
         Settings(directory="ldap", ldap_server_url="ldaps://ad.example.com", ldap_search_base=PEOPLE,

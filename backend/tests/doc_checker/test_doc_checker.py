@@ -1,9 +1,8 @@
-"""The document checker (app/doc_checker): uploads checked in the background by the supplied
-checker, results kept, each person sees only their own; knowledge base files checked after each
-sync, again only when their content changes."""
+"""The document checker (app/doc_checker): an uploaded file is checked there and then by the supplied
+checker and the result handed back, with nothing stored; knowledge base files are checked in the
+background after each sync, again only when their content changes, and their results kept."""
 
 import io
-import uuid
 
 import pytest
 from pptx import Presentation
@@ -58,9 +57,13 @@ def make_pptx() -> bytes:
     return buf.getvalue()
 
 
-def _upload(client, headers, *files):
-    return client.post("/api/doc-checker/checks", headers=headers,
-                       files=[("files", (name, content, "application/octet-stream")) for name, content in files])
+def _check(client, headers, name, content):
+    return client.post("/api/doc-checker/check", headers=headers, files={"file": (name, content, "application/octet-stream")})
+
+
+def _audits(client, login, action):
+    rows = client.get("/api/audit?page_size=100", headers=login("admin")).json()["items"]
+    return [e for e in rows if e["action"] == action]
 
 
 # --------------------------------------------------------------------------- uploads
@@ -70,97 +73,65 @@ def test_everyone_signed_in_can_use_it(client, login):
     analyst = login("analyst")  # no grants of their own
     modules = [m["code"] for m in client.get("/api/me/access", headers=analyst).json()["modules"]]
     assert "DOC_CHECKER" in modules
-    assert client.get("/api/doc-checker/checks", headers=analyst).json() == []
-    assert client.get("/api/doc-checker/checks").status_code == 401
+    assert _check(client, analyst, "Policy.pdf", PDF).status_code == 200
+    assert client.post("/api/doc-checker/check", files={"file": ("Policy.pdf", PDF)}).status_code == 401
 
 
-def test_uploads_are_checked_and_the_result_is_kept(client, login):
+def test_a_file_is_checked_now_and_nothing_is_kept(client, login):
     analyst = login("analyst")
-    r = _upload(client, analyst, ("Policy.pdf", PDF), ("Deck.pptx", make_pptx()))
-    assert r.status_code == 201, r.text
-    pdf, deck = r.json()
-    assert (pdf["status"], pdf["file_type"], pdf["size"]) == ("PENDING", "pdf", len(PDF))
-    assert (incoming_dir() / pdf["id"] / "Policy.pdf").read_bytes() == PDF  # kept only until checked
-
-    assert service.run_pending() == 2
-    got = client.get(f"/api/doc-checker/checks/{pdf['id']}", headers=analyst).json()
-    assert got["status"] == "DONE" and isinstance(got["score"], int) and got["grade"] in "ABCDF"
+    r = _check(client, analyst, "Policy.pdf", PDF)
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert (got["status"], got["file_type"], got["size"]) == ("DONE", "pdf", len(PDF))
+    assert isinstance(got["score"], int) and got["grade"] in "ABCDF"
     assert (got["units"], got["unit_name"]) == (1, "pages")
     assert got["report"]["file"] == "Policy.pdf" and str(incoming_dir()) not in str(got["report"])  # no server paths
     assert {c["key"] for c in got["report"]["checks"]} >= {"extractability", "text_quality"}
     assert got["report"]["units_detail"][0]["label"] == "Page 1"
-    assert not (incoming_dir() / pdf["id"]).exists()  # the upload is gone; the result stays
+    assert "quarterly review" in got["markdown"]
 
-    md = client.get(f"/api/doc-checker/checks/{pdf['id']}/markdown", headers=analyst)
-    assert md.status_code == 200 and "quarterly review" in md.text
-    assert "Policy.md" in md.headers["content-disposition"]
+    deck = _check(client, analyst, "Deck.pptx", make_pptx()).json()
+    assert deck["status"] == "DONE" and (deck["units"], deck["unit_name"]) == (2, "slides")
 
-    slides = client.get(f"/api/doc-checker/checks/{deck['id']}", headers=analyst).json()
-    assert slides["status"] == "DONE" and (slides["units"], slides["unit_name"]) == (2, "slides")
-    assert [c["file_name"] for c in client.get("/api/doc-checker/checks", headers=analyst).json()] == ["Deck.pptx", "Policy.pdf"]
-    assert service.run_pending() == 0  # nothing is worked out again
-
-
-def test_each_person_sees_only_their_own(client, login):
-    analyst, ben = login("analyst"), login("ben")
-    [mine] = _upload(client, analyst, ("Policy.pdf", PDF)).json()
-    assert client.get("/api/doc-checker/checks", headers=ben).json() == []
-    assert client.get(f"/api/doc-checker/checks/{mine['id']}", headers=ben).status_code == 404
-    assert client.get(f"/api/doc-checker/checks/{mine['id']}/markdown", headers=ben).status_code == 404
+    assert not any(incoming_dir().iterdir()) if incoming_dir().exists() else True  # the uploads are gone
+    with new_session() as db:
+        assert db.query(DocCheck).count() == 0  # and no result was stored
+    assert service.run_pending() == 0
+    assert [e["details"]["files"] for e in _audits(client, login, "doc_check.run")] == [["Deck.pptx"], ["Policy.pdf"]]
 
 
-@pytest.mark.parametrize("files, message", [
-    ([("Notes.docx", b"x")], "isn't a PDF or PowerPoint file"),
-    ([("Policy.pdf", PDF), ("Old.ppt", b"x")], "isn't a PDF or PowerPoint file"),
-    ([("Empty.pdf", b"")], "is empty"),
+@pytest.mark.parametrize("name, content, message", [
+    ("Notes.docx", b"x", "isn't a PDF or PowerPoint file"),
+    ("Old.ppt", b"x", "isn't a PDF or PowerPoint file"),
+    ("Empty.pdf", b"", "is empty"),
 ])
-def test_wrong_files_are_refused_all_or_nothing(client, login, files, message):
-    analyst = login("analyst")
-    r = _upload(client, analyst, *files)
+def test_wrong_files_are_refused(client, login, name, content, message):
+    r = _check(client, login("analyst"), name, content)
     assert r.status_code == 422 and message in r.json()["detail"], r.text
-    assert client.get("/api/doc-checker/checks", headers=analyst).json() == []
 
 
 def test_the_size_limit(client, login, monkeypatch):
     monkeypatch.setattr(get_settings(), "doc_checker_max_mb", 1)
-    analyst = login("analyst")
-    before = set(incoming_dir().glob("*/*"))
-    r = _upload(client, analyst, ("Small.pdf", PDF), ("Big.pdf", PDF + b"\0" * 1024 * 1024))
+    r = _check(client, login("analyst"), "Big.pdf", PDF + b"\0" * 1024 * 1024)
     assert r.status_code == 422 and "larger than the 1 MB limit" in r.json()["detail"]
-    assert client.get("/api/doc-checker/checks", headers=analyst).json() == []
-    assert set(incoming_dir().glob("*/*")) == before  # the first file's copy was removed too
+    assert not any(incoming_dir().iterdir())  # its copy was removed
 
 
 def test_a_file_name_cant_reach_outside_its_folder(client, login):
-    analyst = login("analyst")
-    [check] = _upload(client, analyst, ("../../etc/Policy.pdf", PDF)).json()
-    assert check["file_name"] == "Policy.pdf"
+    got = _check(client, login("analyst"), "../../etc/Policy.pdf", PDF).json()
+    assert got["file_name"] == "Policy.pdf"
 
 
 def test_an_unreadable_file_fails_cleanly(client, login):
-    analyst = login("analyst")
-    [check] = _upload(client, analyst, ("Broken.pdf", b"this is not a pdf at all")).json()
-    service.run_pending()
-    got = client.get(f"/api/doc-checker/checks/{check['id']}", headers=analyst).json()
+    got = _check(client, login("analyst"), "Broken.pdf", b"this is not a pdf at all").json()
     assert got["status"] == "FAILED" and got["error"] and str(incoming_dir()) not in got["error"]
-    assert got["score"] is None and got["report"] is None
+    assert got["score"] is None and got["report"] is None and got["markdown"] is None
 
 
 def test_a_check_that_takes_too_long_is_stopped(client, login, monkeypatch):
     monkeypatch.setattr(get_settings(), "doc_checker_timeout_seconds", 0.001)
-    analyst = login("analyst")
-    [check] = _upload(client, analyst, ("Policy.pdf", PDF)).json()
-    service.run_pending()
-    got = client.get(f"/api/doc-checker/checks/{check['id']}", headers=analyst).json()
+    got = _check(client, login("analyst"), "Policy.pdf", PDF).json()
     assert got["status"] == "FAILED" and "took longer than" in got["error"]
-
-
-def test_checks_left_running_go_back_to_waiting(client, login):
-    analyst = login("analyst")
-    [check] = _upload(client, analyst, ("Policy.pdf", PDF)).json()
-    assert service.claim() == uuid.UUID(check["id"])
-    service.recover()  # as at start-up after a stop
-    assert client.get(f"/api/doc-checker/checks/{check['id']}", headers=analyst).json()["status"] == "PENDING"
 
 
 # --------------------------------------------------------------------------- knowledge bases
@@ -183,7 +154,7 @@ def test_synced_files_are_checked_once_per_version(client, login, fake):
     service.run_pending()
     real = _kb_checks(client, admin, kb["id"])["Real.pdf"]
     assert real["status"] == "DONE" and real["grade"]
-    item = next(i for i in client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json() if i["name"] == "Real.pdf")
+    item = next(i for i in client.get(f"/api/knowledge-bases/{kb['id']}/items?page_size=100", headers=admin).json()["items"] if i["name"] == "Real.pdf")
     report = client.get(f"/api/knowledge-bases/{kb['id']}/items/{item['item_id']}/check", headers=admin).json()
     assert report["report"]["file"] == "Real.pdf" and report["has_markdown"]
     md = client.get(f"/api/knowledge-bases/{kb['id']}/items/{item['item_id']}/check/markdown", headers=admin)
@@ -198,6 +169,13 @@ def test_synced_files_are_checked_once_per_version(client, login, fake):
     _sync(client, admin, kb["id"])
     assert _kb_checks(client, admin, kb["id"])["Real.pdf"]["status"] == "PENDING"  # checked again
     assert service.run_pending() == 1
+
+    fake.change("/Policies/Real.pdf", make_pdf(["A third version."] * 6))
+    _sync(client, admin, kb["id"])
+    assert service.claim() is not None
+    service.recover()  # as at start-up after a stop: a check left RUNNING waits again
+    assert _kb_checks(client, admin, kb["id"])["Real.pdf"]["status"] == "PENDING"
+    service.run_pending()
 
     fake.remove("/Policies/Deck.pptx")
     _sync(client, admin, kb["id"])
@@ -222,7 +200,7 @@ def test_kb_checks_need_view_access(client, login, fake):
     kb = _create(client, admin, fake, ("+", "/Policies"))
     analyst = login("analyst")
     assert client.get(f"/api/knowledge-bases/{kb['id']}/checks", headers=analyst).status_code == 403
-    item = client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json()[0]
+    item = client.get(f"/api/knowledge-bases/{kb['id']}/items?page_size=100", headers=admin).json()["items"][0]
     assert client.get(f"/api/knowledge-bases/{kb['id']}/items/{item['item_id']}/check", headers=analyst).status_code == 403
     r = client.get(f"/api/knowledge-bases/{kb['id']}/items/{item['item_id']}/check", headers=admin)
     assert r.status_code == 200 and r.json()["status"] == "PENDING" and r.json()["report"] is None

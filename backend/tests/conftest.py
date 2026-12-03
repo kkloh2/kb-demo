@@ -5,15 +5,16 @@ from pathlib import Path
 # Must be set before the app (and its cached settings) is imported.
 _tmp = Path(tempfile.mkdtemp(prefix="datahub-test-"))
 DIRECTORY_FILE = _tmp / "ldap-directory.yaml"
-os.environ["DATAHUB_DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
-os.environ["DATAHUB_ENVIRONMENT"] = "test"
-os.environ["DATAHUB_KNOWLEDGE_BASE_STAGING_ROOTS"] = f'["{_tmp / "staging"}"]'
-os.environ["DATAHUB_KNOWLEDGE_BASE_STORAGE_ROOTS"] = f'["{_tmp / "storage"}", "s3://test-bucket/kb", "hdfs://namenode:8020/kb"]'
-os.environ["DATAHUB_KNOWLEDGE_BASE_SCHEDULER"] = "false"
-os.environ["DATAHUB_KNOWLEDGE_BASE_SYNC_INLINE"] = "true"
-os.environ["DATAHUB_DOC_CHECKER_WORKER"] = "false"  # tests run checks explicitly (service.run_pending)
-os.environ["DATAHUB_DOC_CHECKER_DIR"] = str(_tmp / "doc-checker")
-os.environ["DATAHUB_LDAP_DIRECTORY_FILE"] = str(DIRECTORY_FILE)
+os.environ["PORTAL_DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
+os.environ["PORTAL_ENVIRONMENT"] = "test"
+os.environ["PORTAL_KNOWLEDGE_BASE_STAGING_ROOTS"] = f'["{_tmp / "staging"}"]'
+os.environ["PORTAL_KNOWLEDGE_BASE_STORAGE_ROOTS"] = f'["{_tmp / "storage"}", "s3://test-bucket/kb", "hdfs://namenode:8020/kb"]'
+os.environ["PORTAL_KNOWLEDGE_BASE_SCHEDULER"] = "false"
+os.environ["PORTAL_KNOWLEDGE_BASE_SYNC_INLINE"] = "true"
+os.environ["PORTAL_DOC_CHECKER_WORKER"] = "false"  # tests run checks explicitly (service.run_pending)
+os.environ["PORTAL_DOC_CHECKER_DIR"] = str(_tmp / "doc-checker")
+os.environ["PORTAL_SPACES_DIR"] = str(_tmp / "spaces")
+os.environ["PORTAL_LDAP_DIRECTORY_FILE"] = str(DIRECTORY_FILE)
 
 import pytest  # noqa: E402
 
@@ -30,7 +31,7 @@ DIRECTORY_YAML = """\
 users:
   admin:
     password: admin123
-    display_name: Data Hub Admin
+    display_name: Portal Admin
     email: admin@datahub.local
     department: Technology
     title: Platform Administrator

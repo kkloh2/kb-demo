@@ -1,69 +1,62 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useState } from "react";
 import {
   deactivateUser,
   listUsers,
   reactivateUser,
-  upsertUser,
   type AdminUser,
 } from "../../api/access";
-import { ApiError } from "../../api/http";
-import { PlusIcon, UserCheckIcon, UserOffIcon } from "../../components/Icons";
-import { FieldError, Form } from "../../components/Form";
+import { EyeIcon, SearchIcon, UserCheckIcon, UserOffIcon } from "../../components/Icons";
 import { Modal } from "../../components/Modal";
-import { Pager, usePagination } from "../../components/Pager";
-import { SortHeader, useSort } from "../../components/Sort";
+import { Pager } from "../../components/Pager";
+import { useServerList } from "../../components/ServerList";
+import { SortHeader } from "../../components/Sort";
 import type { AdminTabProps } from "../AdminPage";
-import { Alert, Confirm, ErrorMessage, Notice, StatusBadge, useErrors, when } from "../../components/common";
+import { UserRolesSheet } from "./UserRolesSheet";
+import "../../styles/spaces.css";
+import { Confirm, ErrorMessage, Notice, StatusBadge, useErrors, when } from "../../components/common";
+
+const COLUMNS = {
+  lan_id: {},
+  name: {},
+  department: {},
+  title: {},
+  email: {},
+  status: {},
+  last_login: { desc: true },
+};
 
 type Toggling = { user: AdminUser; to: "deactivate" | "reactivate" } | null;
 
 export function UsersTab({ token, user: me, onAccessChanged, onSessionEnded }: AdminTabProps) {
-  const [users, setUsers] = useState<AdminUser[] | null>(null);
-  const [adding, setAdding] = useState(false);
   const [toggling, setToggling] = useState<Toggling>(null);
+  const [viewing, setViewing] = useState<AdminUser | null>(null); // whose roles are open in the side sheet
   const [notice, setNotice] = useState<string | null>(null);
   const { error, fail } = useErrors(onSessionEnded);
 
-  const load = useCallback(() => {
-    listUsers(token, true).then(setUsers).catch(fail); // everyone, active or not: Status shows which
-  }, [token, fail]);
-  useEffect(load, [load]);
-
-  const { sorted, sort, toggle } = useSort(
-    users ?? [],
-    {
-      lan_id: { value: (u) => u.lan_id },
-      name: { value: (u) => u.display_name },
-      department: { value: (u) => u.department },
-      title: { value: (u) => u.title },
-      email: { value: (u) => u.email },
-      status: { value: (u) => u.status },
-      last_login: { value: (u) => u.last_login_at, desc: true },
-    },
-    { key: "lan_id", dir: "asc" },
-  );
-  const { rows, ...pager } = usePagination(sorted);
+  // Everyone, active or not (Status shows which); paged, searched and sorted on the server.
+  const list = useServerList((p) => listUsers(token, p, true), COLUMNS, { key: "lan_id", dir: "asc" }, fail);
+  const { rows, sort, toggle, pager } = list;
+  const load = list.reload;
 
   return (
-    <section className="panel" aria-labelledby="users-title">
-      <div className="panel__head">
-        <div>
-          <h2 id="users-title" className="panel__title">
-            Manage users
-          </h2>
-        </div>
-        <button type="button" className="btn-primary" onClick={() => setAdding(true)}>
-          <PlusIcon />
-          Add user
-        </button>
-      </div>
+    <section className="panel" aria-label="Users">
 
       <Notice onClose={() => setNotice(null)}>{notice}</Notice>
 
+      <div className="toolbar">
+        <label className="search">
+          <SearchIcon />
+          <input type="search" value={list.query} onChange={(e) => list.setQuery(e.target.value)} placeholder="Search by LAN ID or name"
+            aria-label="Search by LAN ID or name" />
+        </label>
+      </div>
+
       {error ? (
         <ErrorMessage>{error}</ErrorMessage>
-      ) : users === null ? (
+      ) : list.data === null ? (
         <p className="admin-message">Loading users…</p>
+      ) : list.total === 0 ? (
+        <p className="admin-message">Nothing matches.</p>
       ) : (
         <>
           <table className="data-table">
@@ -75,7 +68,7 @@ export function UsersTab({ token, user: me, onAccessChanged, onSessionEnded }: A
               <col />
               <col style={{ width: "120px" }} />
               <col style={{ width: "170px" }} />
-              <col style={{ width: "64px" }} />
+              <col style={{ width: "96px" }} />
             </colgroup>
             <thead>
               <tr>
@@ -93,7 +86,7 @@ export function UsersTab({ token, user: me, onAccessChanged, onSessionEnded }: A
             </thead>
             <tbody>
               {rows.map((u) => (
-                <tr key={u.lan_id} className={u.status === "INACTIVE" ? "row--inactive" : undefined}>
+                <tr key={u.lan_id} className={[u.status === "INACTIVE" ? "row--inactive" : "", viewing?.lan_id === u.lan_id ? "row--selected" : ""].join(" ").trim() || undefined}>
                   <td className="truncate">{u.lan_id}</td>
                   <td className="truncate">{u.display_name}</td>
                   <td className="truncate">{u.department || <span className="muted">—</span>}</td>
@@ -104,6 +97,10 @@ export function UsersTab({ token, user: me, onAccessChanged, onSessionEnded }: A
                   </td>
                   <td className="muted">{u.last_login_at ? when(u.last_login_at) : "Never"}</td>
                   <td className="row-actions">
+                    <button type="button" className="row-btn" aria-label={`View the roles of ${u.display_name}`}
+                      onClick={() => setViewing(u)}>
+                      <EyeIcon />
+                    </button>
                     {u.lan_id === me.username ? (
                       <button type="button" className="row-btn" disabled aria-label="You can't deactivate yourself">
                         <UserOffIcon />
@@ -125,21 +122,6 @@ export function UsersTab({ token, user: me, onAccessChanged, onSessionEnded }: A
           <Pager {...pager} />
         </>
       )}
-
-      <Modal open={adding} title="Add user" onClose={() => setAdding(false)}>
-        {adding && (
-          <UserForm
-            token={token}
-            onCancel={() => setAdding(false)}
-            onSaved={(u) => {
-              setAdding(false);
-              setNotice(`Added ${u.display_name} (${u.lan_id}).`);
-              load();
-            }}
-            onSessionEnded={onSessionEnded}
-          />
-        )}
-      </Modal>
 
       <Modal
         open={toggling !== null}
@@ -178,92 +160,10 @@ export function UsersTab({ token, user: me, onAccessChanged, onSessionEnded }: A
           />
         )}
       </Modal>
+      {viewing && (
+        <UserRolesSheet key={viewing.lan_id} token={token} user={viewing} onClose={() => setViewing(null)}
+          onSessionEnded={onSessionEnded} />
+      )}
     </section>
-  );
-}
-
-// --------------------------------------------------------------------------- add
-
-function UserForm({
-  token,
-  onCancel,
-  onSaved,
-  onSessionEnded,
-}: {
-  token: string;
-  onCancel: () => void;
-  onSaved: (u: AdminUser) => void;
-  onSessionEnded: (message: string) => void;
-}) {
-  const [form, setForm] = useState({
-    lan_id: "",
-    display_name: "",
-    email: "",
-    department: "",
-    title: "",
-  });
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setSaving(true);
-    try {
-      const saved = await upsertUser(token, form.lan_id.trim(), {
-        display_name: form.display_name,
-        email: form.email.trim() || null,
-        department: form.department,
-        title: form.title,
-      });
-      onSaved(saved);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) onSessionEnded(err.message);
-      else setError(err instanceof Error ? err.message : "Couldn't save the user.");
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Form onSubmit={submit}>
-      <div className="modal__body">
-        <Alert>{error}</Alert>
-        <div className="form-grid">
-          <label className="form-field">
-            <span>LAN ID</span>
-            <input name="lan_id" value={form.lan_id} onChange={set("lan_id")} required autoFocus />
-            <FieldError name="lan_id" />
-          </label>
-          <label className="form-field">
-            <span>Name</span>
-            <input name="display_name" value={form.display_name} onChange={set("display_name")} required />
-            <FieldError name="display_name" />
-          </label>
-          <label className="form-field">
-            <span>Email</span>
-            <input name="email" type="email" value={form.email} onChange={set("email")} />
-            <FieldError name="email" />
-          </label>
-          <label className="form-field">
-            <span>Department</span>
-            <input value={form.department} onChange={set("department")} />
-          </label>
-          <label className="form-field">
-            <span>Title</span>
-            <input value={form.title} onChange={set("title")} />
-          </label>
-        </div>
-      </div>
-      <div className="modal__footer">
-        <button type="button" className="btn-secondary" onClick={onCancel}>
-          Cancel
-        </button>
-        <button type="submit" className="btn-primary" disabled={saving}>
-          <PlusIcon />
-          {saving ? "Adding…" : "Add user"}
-        </button>
-      </div>
-    </Form>
   );
 }

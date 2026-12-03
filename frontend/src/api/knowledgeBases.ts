@@ -1,9 +1,10 @@
-/** Knowledge bases: SharePoint document libraries synced into Data Hub (see backend app/knowledge_bases). */
+/** Knowledge bases: SharePoint document libraries synced into Enterprise Data & Knowledge Portal (see backend app/knowledge_bases). */
 
+import { listQuery, type ListParams, type Page } from "./paging";
 import { api, apiBlob } from "./http";
 
 /** The most characters a knowledge base's description may have (the server checks it too). */
-export const DESCRIPTION_MAX = 500;
+export { TEXT_MAX as DESCRIPTION_MAX } from "../components/TextArea";
 
 export type Schedule = "MANUAL" | "DAILY";
 export type KbStatus = "NEW" | "SYNCING" | "READY" | "PARTIAL" | "FAILED";
@@ -85,7 +86,7 @@ export interface Item {
   error: string | null;
   synced_at: string | null;
   location: string; // where it is in storage: storage_base + path
-  has_local_copy: boolean; // a copy is in Data Hub: it can be viewed
+  has_local_copy: boolean; // a copy is in Enterprise Data & Knowledge Portal: it can be viewed
 }
 
 export interface Run {
@@ -105,9 +106,10 @@ export interface Run {
   blocked: number;
 }
 
-export interface RunDetail extends Run {
-  items: { item_id: string; path: string; location: string; size: number | null; status: ItemStatus; error: string | null }[]; // files only
-}
+export type RunItem = { item_id: string; path: string; location: string; size: number | null; status: ItemStatus; error: string | null };
+
+/** A sync, and a page of its report's files. */
+export interface RunDetail extends Run, Page<RunItem> {}
 
 export interface KbIn {
   name: string;
@@ -122,7 +124,8 @@ export interface KbIn {
   storage_base?: string;
 }
 
-export interface KbList {
+export interface KbList extends Page<Kb> {
+  stats: { total: number; changed_24h: number; synced_24h: number; up_to_date: number; running: number }; // across all
   can_create: boolean; // a platform administrator: may also set where files are kept
   mock: boolean;
   timezone: string;
@@ -130,13 +133,12 @@ export interface KbList {
   storage_roots: string[];
   copy_mode: "manual" | "after_sync";
   view_from: "staging" | "storage";
-  items: Kb[];
 }
 
 const json = (body: unknown) => JSON.stringify(body);
 const q = (params: Record<string, string>) => new URLSearchParams(params).toString();
 
-export const listKbs = (t: string) => api<KbList>(t, "/knowledge-bases");
+export const listKbs = (t: string, p: ListParams, status = "") => api<KbList>(t, `/knowledge-bases?${listQuery(p, { status })}`);
 export const resolveLibrary = (t: string, url: string) =>
   api<Library>(t, "/knowledge-bases/resolve", { method: "POST", body: json({ url }) });
 export const previewLibrary = (t: string, driveId: string) =>
@@ -166,11 +168,20 @@ export const updateKb = (t: string, id: string, body: Partial<Omit<KbIn, "librar
   api<KbDetail>(t, `/knowledge-bases/${id}`, { method: "PATCH", body: json(body) });
 export const deleteKb = (t: string, id: string) => api<void>(t, `/knowledge-bases/${id}`, { method: "DELETE" });
 export const syncKb = (t: string, id: string) => api<KbDetail>(t, `/knowledge-bases/${id}/sync`, { method: "POST" });
-export const listItems = (t: string, id: string) => api<Item[]>(t, `/knowledge-bases/${id}/items`);
+export const listItems = (t: string, id: string, p: ListParams, status = "") =>
+  api<Page<Item>>(t, `/knowledge-bases/${id}/items?${listQuery(p, { status })}`);
 export const itemFile = (t: string, id: string, itemId: string) =>
   apiBlob(t, `/knowledge-bases/${id}/items/${encodeURIComponent(itemId)}/file`);
-export const listRuns = (t: string, id: string) => api<Run[]>(t, `/knowledge-bases/${id}/runs`);
-export const getRun = (t: string, id: string, runId: string) => api<RunDetail>(t, `/knowledge-bases/${id}/runs/${runId}`);
+export const listRuns = (t: string, id: string, p: ListParams, f: { status?: string; days?: string } = {}) =>
+  api<Page<Run>>(t, `/knowledge-bases/${id}/runs?${listQuery(p, f)}`);
+/** The latest syncs (newest first), e.g. to pick one: up to 100. */
+export const latestRuns = (t: string, id: string) =>
+  listRuns(t, id, { page: 1, page_size: 100, q: "", sort: "started", dir: "desc" }).then((r) => r.items);
+export const getRun = (t: string, id: string, runId: string, p: ListParams, status = "") =>
+  api<RunDetail>(t, `/knowledge-bases/${id}/runs/${runId}?${listQuery(p, { status })}`);
+/** The whole report (matching the search, status and order), as CSV. */
+export const runItemsCsv = (t: string, id: string, runId: string, p: ListParams, status = "") =>
+  apiBlob(t, `/knowledge-bases/${id}/runs/${runId}/items.csv?${listQuery(p, { status })}`);
 
 /** "1.2 MB" */
 export function bytes(n: number | null | undefined): string {
@@ -188,7 +199,7 @@ export function bytes(n: number | null | undefined): string {
 
 // --------------------------------------------------------------------------- approval evidence
 
-/** One approval evidence file (kept in Data Hub's database, never copied to storage). */
+/** One approval evidence file (kept in Enterprise Data & Knowledge Portal's database, never copied to storage). */
 export interface ApprovalFile {
   id: string;
   file_name: string;
@@ -231,24 +242,30 @@ export interface Member {
   granted_at: string;
 }
 
-/** A user or group it can be shared with (has a Data Hub account; doesn't have access yet). */
+/** A user or group it can be shared with (has a Enterprise Data & Knowledge Portal account; doesn't have access yet). */
 export interface Candidate {
   type: "USER" | "GROUP";
   id: string;
   name: string;
   detail: string;
+  size: number | null; // a group's member count (null for a user)
 }
 
 export const ROLE_LABEL: Record<MemberRole, string> = { OWNER: "Owner", VIEWER: "Viewer" };
 
 const membersPath = (id: string) => `/knowledge-bases/${id}/members`;
-export const listMembers = (t: string, id: string) => api<Member[]>(t, membersPath(id));
-export const memberCandidates = (t: string, id: string, q: string) =>
-  api<Candidate[]>(t, `${membersPath(id)}/candidates?${new URLSearchParams({ q })}`);
-export const shareKb = (t: string, id: string, who: Candidate, role: MemberRole) =>
-  api<Member>(t, membersPath(id), {
+export interface MemberPage extends Page<Member> {
+  owners: number; // in all (the last one can't be removed)
+}
+export const listMembers = (t: string, id: string, p: ListParams, role = "", type: "" | Candidate["type"] = "") =>
+  api<MemberPage>(t, `${membersPath(id)}?${listQuery(p, { role, type })}`);
+export const memberCandidates = (t: string, id: string, p: ListParams, type: "" | Candidate["type"] = "") =>
+  api<Page<Candidate>>(t, `${membersPath(id)}/candidates?${listQuery(p, { type })}`);
+/** Share with users and groups, each with this role: all of them, or none. */
+export const shareKb = (t: string, id: string, people: { type: Candidate["type"]; id: string }[], role: MemberRole) =>
+  api<Member[]>(t, membersPath(id), {
     method: "POST",
-    body: json(who.type === "USER" ? { lan_id: who.id, role } : { group: who.id, role }),
+    body: json({ people: people.map((w) => (w.type === "USER" ? { lan_id: w.id } : { group: w.id })), role }),
   });
 export const changeMember = (t: string, id: string, grantId: number, role: MemberRole) =>
   api<Member>(t, `${membersPath(id)}/${grantId}`, { method: "PATCH", body: json({ role }) });

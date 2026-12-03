@@ -9,7 +9,7 @@
 users:
   admin:
     password: admin123
-    display_name: Data Hub Admin
+    display_name: Portal Admin
     email: admin@datahub.local
     department: Technology
     title: Platform Administrator
@@ -34,3 +34,179 @@ users:
     email: peter.savoy@datahub.local
     department: Risk Management
     title: Data Analyst
+
+  # 25 demo users added 2026-12-03 so lists show paging (password demo123).
+  grace.lim:
+    password: demo123
+    display_name: Grace Lim
+    email: grace.lim@datahub.local
+    department: Compliance
+    title: Compliance Officer
+
+  daniel.wong:
+    password: demo123
+    display_name: Daniel Wong
+    email: daniel.wong@datahub.local
+    department: Finance
+    title: Financial Analyst
+
+  mei.koh:
+    password: demo123
+    display_name: Mei Ling Koh
+    email: mei.koh@datahub.local
+    department: Legal
+    title: Legal Counsel
+
+  ravi.kumar:
+    password: demo123
+    display_name: Ravi Kumar
+    email: ravi.kumar@datahub.local
+    department: Risk Management
+    title: Risk Analyst
+
+  siti.rahman:
+    password: demo123
+    display_name: Siti Rahman
+    email: siti.rahman@datahub.local
+    department: Operations
+    title: Operations Manager
+
+  jason.ong:
+    password: demo123
+    display_name: Jason Ong
+    email: jason.ong@datahub.local
+    department: Technology
+    title: Software Engineer
+
+  priya.nair:
+    password: demo123
+    display_name: Priya Nair
+    email: priya.nair@datahub.local
+    department: Compliance
+    title: Compliance Analyst
+
+  wei.chua:
+    password: demo123
+    display_name: Wei Jie Chua
+    email: wei.chua@datahub.local
+    department: Finance
+    title: Finance Manager
+
+  nur.aisyah:
+    password: demo123
+    display_name: Nur Aisyah
+    email: nur.aisyah@datahub.local
+    department: Risk Management
+    title: Credit Risk Analyst
+
+  kenneth.goh:
+    password: demo123
+    display_name: Kenneth Goh
+    email: kenneth.goh@datahub.local
+    department: Technology
+    title: Data Engineer
+
+  farah.hassan:
+    password: demo123
+    display_name: Farah Hassan
+    email: farah.hassan@datahub.local
+    department: Legal
+    title: Paralegal
+
+  marcus.teo:
+    password: demo123
+    display_name: Marcus Teo
+    email: marcus.teo@datahub.local
+    department: Operations
+    title: Process Analyst
+
+  hui.lee:
+    password: demo123
+    display_name: Hui Min Lee
+    email: hui.lee@datahub.local
+    department: Risk Management
+    title: Market Risk Analyst
+
+  arjun.menon:
+    password: demo123
+    display_name: Arjun Menon
+    email: arjun.menon@datahub.local
+    department: Finance
+    title: Treasury Analyst
+
+  clara.ng:
+    password: demo123
+    display_name: Clara Ng
+    email: clara.ng@datahub.local
+    department: Compliance
+    title: AML Specialist
+
+  benjamin.yeo:
+    password: demo123
+    display_name: Benjamin Yeo
+    email: benjamin.yeo@datahub.local
+    department: Technology
+    title: Solutions Architect
+
+  aisha.karim:
+    password: demo123
+    display_name: Aisha Karim
+    email: aisha.karim@datahub.local
+    department: Operations
+    title: Branch Operations Lead
+
+  ethan.seah:
+    password: demo123
+    display_name: Ethan Seah
+    email: ethan.seah@datahub.local
+    department: Risk Management
+    title: Operational Risk Manager
+
+  joanne.tay:
+    password: demo123
+    display_name: Joanne Tay
+    email: joanne.tay@datahub.local
+    department: Legal
+    title: Contracts Manager
+
+  hafiz.ismail:
+    password: demo123
+    display_name: Hafiz Ismail
+    email: hafiz.ismail@datahub.local
+    department: Finance
+    title: Accountant
+
+  rachel.chan:
+    password: demo123
+    display_name: Rachel Chan
+    email: rachel.chan@datahub.local
+    department: Compliance
+    title: Regulatory Reporting Analyst
+
+  victor.lau:
+    password: demo123
+    display_name: Victor Lau
+    email: victor.lau@datahub.local
+    department: Technology
+    title: Platform Engineer
+
+  sandra.pereira:
+    password: demo123
+    display_name: Sandra Pereira
+    email: sandra.pereira@datahub.local
+    department: Operations
+    title: Service Delivery Manager
+
+  lucas.ho:
+    password: demo123
+    display_name: Lucas Ho
+    email: lucas.ho@datahub.local
+    department: Risk Management
+    title: Model Validation Analyst
+
+  yvonne.sim:
+    password: demo123
+    display_name: Yvonne Sim
+    email: yvonne.sim@datahub.local
+    department: Finance
+    title: Financial Controller

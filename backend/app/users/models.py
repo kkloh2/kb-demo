@@ -42,6 +42,7 @@ class UserStatus:
 class GroupKind:
     MANAGED = "MANAGED"
     EVERYONE = "EVERYONE"
+    ADMINS = "ADMINS"  # the built-in Admin group: administrator of every system
 
 
 class GrantSource:
@@ -80,9 +81,10 @@ class User(Base):
 class UserGroup(Base):
     __tablename__ = "user_group"
     __table_args__ = (
-        CheckConstraint("kind IN ('MANAGED', 'EVERYONE')", name="ck_user_group_kind"),
+        CheckConstraint("kind IN ('MANAGED', 'EVERYONE', 'ADMINS')", name="ck_user_group_kind"),
         CheckConstraint("code = upper(code) AND length(code) > 0", name="ck_user_group_code"),
         Index("uq_user_group_everyone", "kind", unique=True, sqlite_where=text("kind = 'EVERYONE'")),
+        Index("uq_user_group_admins", "kind", unique=True, sqlite_where=text("kind = 'ADMINS'")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

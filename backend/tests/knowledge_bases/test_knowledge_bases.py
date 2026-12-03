@@ -59,12 +59,12 @@ def _create(client, admin, fake, *entries, sync=True, **extra):
 
 def _report(client, admin, kb_id, run_id):
     """One sync's report as {path: status}."""
-    r = client.get(f"/api/knowledge-bases/{kb_id}/runs/{run_id}", headers=admin).json()
+    r = client.get(f"/api/knowledge-bases/{kb_id}/runs/{run_id}?page_size=100", headers=admin).json()
     return {i["path"]: i["status"] for i in r["items"]}
 
 
 def _statuses(client, admin, kb_id):
-    return {i["path"]: i["status"] for i in client.get(f"/api/knowledge-bases/{kb_id}/items", headers=admin).json()}
+    return {i["path"]: i["status"] for i in client.get(f"/api/knowledge-bases/{kb_id}/items?page_size=100", headers=admin).json()["items"]}
 
 
 def _local(kb_id, path):
@@ -74,7 +74,7 @@ def _local(kb_id, path):
 
 def _sync(client, admin, kb_id):
     assert client.post(f"/api/knowledge-bases/{kb_id}/sync", headers=admin).status_code == 202
-    return client.get(f"/api/knowledge-bases/{kb_id}/runs", headers=admin).json()[0]
+    return client.get(f"/api/knowledge-bases/{kb_id}/runs?page_size=100", headers=admin).json()["items"][0]
 
 
 # --------------------------------------------------------------------------- creating
@@ -145,19 +145,37 @@ def test_creating_syncs_the_selection(client, login, fake):
     assert _local(kb["id"], "/Policies/Credit.pdf").read_bytes() == b"credit v1"
     assert _local(kb["id"], "/Committee/Terms.docx").exists()
     assert not _local(kb["id"], "/Policies/Archive").exists() and not _local(kb["id"], "/Committee/Minutes.docx").exists()
-    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json()[0]
+    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs?page_size=100", headers=admin).json()["items"][0]
     assert (run["trigger"], run["status"], run["added"], run["started_by"]) == ("MANUAL", "SUCCEEDED", 4, "admin")
-    report = client.get(f"/api/knowledge-bases/{kb['id']}/runs/{run['id']}", headers=admin).json()
+    report = client.get(f"/api/knowledge-bases/{kb['id']}/runs/{run['id']}?page_size=100", headers=admin).json()
     assert sorted(i["path"] for i in report["items"]) == [  # files only, no folders
         "/Committee/Terms.docx", "/Policies/Credit.pdf", "/Policies/Liquidity.pdf", "/Policies/Market.pdf"]
+
+
+def test_lists_are_paged_searched_and_sorted(client, login, fake):
+    admin = login("admin")
+    kb = _create(client, admin, fake, ("+", "/Policies"), ("-", "/Policies/Archive"), ("+", "/Committee/Terms.docx"))
+    url = f"/api/knowledge-bases/{kb['id']}"
+    page = client.get(f"{url}/items?page_size=10&sort=name&dir=desc", headers=admin).json()
+    assert (page["total"], [i["name"] for i in page["items"]][:2]) == (4, ["Terms.docx", "Market.pdf"])
+    assert [i["path"] for i in client.get(f"{url}/items?q=COMMITTEE", headers=admin).json()["items"]] == ["/Committee/Terms.docx"]
+    run = client.get(f"{url}/runs?page_size=10", headers=admin).json()["items"][0]
+    report = client.get(f"{url}/runs/{run['id']}?page_size=10&q=policies&sort=name", headers=admin).json()
+    assert (report["status"], report["total"], [i["path"] for i in report["items"]]) == (
+        "SUCCEEDED", 3, ["/Policies/Credit.pdf", "/Policies/Liquidity.pdf", "/Policies/Market.pdf"])
+    csv = client.get(f"{url}/runs/{run['id']}/items.csv?q=policies&sort=name&dir=desc", headers=admin)
+    assert csv.status_code == 200 and csv.headers["content-type"].startswith("text/csv")
+    assert [line.split(",")[0] for line in csv.text.strip().splitlines()] == ["Name", "Market.pdf", "Liquidity.pdf", "Credit.pdf"]
+    listed = client.get("/api/knowledge-bases?q=nothing", headers=admin).json()
+    assert (listed["total"], listed["stats"]["total"]) == (0, 1)
 
 
 def test_creating_does_not_start_a_sync(client, login, fake):
     admin = login("admin")
     kb = _create(client, admin, fake, ("+", "/Policies"), sync=False)
     assert (kb["sync_status"], kb["running"], kb["last_sync_at"]) == ("NEW", False, None)
-    assert client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json() == []
-    assert client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json() == []
+    assert client.get(f"/api/knowledge-bases/{kb['id']}/runs?page_size=100", headers=admin).json()["items"] == []
+    assert client.get(f"/api/knowledge-bases/{kb['id']}/items?page_size=100", headers=admin).json()["items"] == []
     assert not any("/content" in u for u in fake.requests)  # nothing downloaded
     assert _sync(client, admin, kb["id"])["status"] == "SUCCEEDED"
     assert client.get(f"/api/knowledge-bases/{kb['id']}", headers=admin).json()["sync_status"] == "READY"
@@ -230,7 +248,7 @@ def test_files_over_the_limit_are_skipped(client, login, fake):
     admin = login("admin")
     fake.add("/Policies/Huge.zip", b"0" * (1024 * 1024 + 1))
     kb = _create(client, admin, fake, ("+", "/Policies"), max_file_mb=1)
-    items = {i["path"]: i for i in client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json()}
+    items = {i["path"]: i for i in client.get(f"/api/knowledge-bases/{kb['id']}/items?page_size=100", headers=admin).json()["items"]}
     assert items["/Policies/Huge.zip"]["status"] == "SKIPPED" and "1 MB" in items["/Policies/Huge.zip"]["error"]
     assert not _local(kb["id"], "/Policies/Huge.zip").exists()
     client.patch(f"/api/knowledge-bases/{kb['id']}", headers=admin, json={"max_file_mb": 2})  # re-syncs
@@ -261,7 +279,7 @@ def test_an_unreadable_folder_is_blocked_and_nothing_below_it_is_deleted(client,
     run = _sync(client, admin, kb["id"])
     s = _statuses(client, admin, kb["id"])
     assert s["/Policies/Archive/Old.pdf"] == "ADDED" and run["deleted"] == 0  # kept, not deleted
-    report = client.get(f"/api/knowledge-bases/{kb['id']}/runs/{run['id']}", headers=admin).json()
+    report = client.get(f"/api/knowledge-bases/{kb['id']}/runs/{run['id']}?page_size=100", headers=admin).json()
     assert "/Policies/Archive" not in {i["path"] for i in report["items"]} and run["blocked"] == 0  # folders aren't sync items
     assert run["status"] == "PARTIAL" and "/Policies/Archive" in run["error"]  # but a blocked one still shows
     assert _local(kb["id"], "/Policies/Archive/Old.pdf").exists()
@@ -274,7 +292,7 @@ def test_deselecting_deletes_the_local_copies(client, login, fake):
                      json={"scope": _scope(fake, ("+", "/Policies"), ("-", "/Policies/Archive"))})
     assert r.status_code == 200
     assert "/Policies/Archive/Old.pdf" not in _statuses(client, admin, kb["id"])
-    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json()[0]
+    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs?page_size=100", headers=admin).json()["items"][0]
     assert _report(client, admin, kb["id"], run["id"])["/Policies/Archive/Old.pdf"] == "DELETED"
     assert not _local(kb["id"], "/Policies/Archive").exists()
 
@@ -322,7 +340,7 @@ def test_a_picked_file_that_disappears_stays_selected_and_comes_back(client, log
 def test_a_synced_file_can_be_viewed(client, login, fake):
     admin = login("admin")
     kb = _create(client, admin, fake, ("+", "/Policies"))
-    credit = next(i for i in client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json()
+    credit = next(i for i in client.get(f"/api/knowledge-bases/{kb['id']}/items?page_size=100", headers=admin).json()["items"]
                   if i["path"] == "/Policies/Credit.pdf")
     assert credit["has_local_copy"] is True
     r = client.get(f"/api/knowledge-bases/{kb['id']}/items/{credit['item_id']}/file", headers=admin)
@@ -359,7 +377,7 @@ def test_no_sign_in_configured(client, login, fake, monkeypatch):
     monkeypatch.setattr(token, "_provider", token.CertificateTokenProvider())
     monkeypatch.setattr(get_settings(), "sharepoint_tenant_id", "")
     r = client.post("/api/knowledge-bases/resolve", headers=login("admin"), json={"url": LIBRARY_URL})
-    assert r.status_code == 409 and "DATAHUB_SHAREPOINT_TENANT_ID" in r.json()["detail"]
+    assert r.status_code == 409 and "PORTAL_SHAREPOINT_TENANT_ID" in r.json()["detail"]
 
 
 # --------------------------------------------------------------------------- schedule
@@ -374,7 +392,7 @@ def test_due_syncs_are_started_by_the_scheduler(client, login, fake):
         db.get(KnowledgeBase, uuid.UUID(daily["id"])).next_sync_at = utcnow() - timedelta(minutes=1)
         db.commit()
     assert scheduler.tick() == [uuid.UUID(daily["id"])]
-    runs = client.get(f"/api/knowledge-bases/{daily['id']}/runs", headers=admin).json()
+    runs = client.get(f"/api/knowledge-bases/{daily['id']}/runs?page_size=100", headers=admin).json()["items"]
     assert runs[0]["trigger"] == "SCHEDULE" and runs[0]["started_by"] is None
     assert client.get(f"/api/knowledge-bases/{manual['id']}", headers=admin).json()["next_sync_at"] is None
 
@@ -387,7 +405,8 @@ def test_admins_see_the_module_and_create_others_do_not(client, login, fake):
     analyst = login("analyst")
     modules = [m["code"] for m in client.get("/api/me/access", headers=admin).json()["modules"]]
     assert "KNOWLEDGE_BASES" in modules
-    assert client.get("/api/knowledge-bases", headers=analyst).status_code == 403
+    # Everyone sees the module, but only the knowledge bases shared with them.
+    assert client.get("/api/knowledge-bases", headers=analyst).json()["can_create"] is False
     assert client.post("/api/knowledge-bases/resolve", headers=analyst, json={"url": LIBRARY_URL}).status_code == 403
     assert client.get("/api/knowledge-bases", headers=admin).json()["can_create"] is True
 
@@ -422,7 +441,7 @@ def test_changes_are_audited(client, login, fake):
     admin = login("admin")
     kb = _create(client, admin, fake, ("+", "/Policies"))
     client.patch(f"/api/knowledge-bases/{kb['id']}", headers=admin, json={"name": "Risk library", "sync_schedule": "DAILY"})
-    actions = [e["action"] for e in client.get("/api/audit", headers=admin).json()]
+    actions = [e["action"] for e in client.get("/api/audit?page_size=100", headers=admin).json()["items"]]
     assert {"kb.created", "kb.synced", "kb.updated"} <= set(actions)
 
 
@@ -441,7 +460,7 @@ def test_last_updated_is_a_settings_change_not_a_sync(client, login, fake):
 def test_knowledge_bases_and_syncs_have_uuid7_ids(client, login, fake):
     admin = login("admin")
     kb = _create(client, admin, fake, ("+", "/Policies"))
-    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json()[0]
+    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs?page_size=100", headers=admin).json()["items"][0]
     for value in (kb["id"], run["id"]):
         assert uuid.UUID(value).version == 7
     assert isinstance(kb["node_id"], int)  # its access node keeps a plain id

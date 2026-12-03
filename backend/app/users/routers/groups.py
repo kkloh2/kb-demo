@@ -1,27 +1,41 @@
 """User group endpoints.
 
-    GET    /api/groups                          signed in    administrators: every group; others: their groups
+    GET    /api/groups                          signed in    administrators: every group; others: their groups (paged)
     GET    /api/groups/{code}                   members, administrators   the group and its members
     POST   /api/groups                          administrators            create a group with its owners
     PATCH  /api/groups/{code}                   owners, administrators    rename it / change its description
     DELETE /api/groups/{code}                   administrators            delete it, its members and its grants
+    GET    /api/groups/{code}/candidates        owners, administrators    a page of active users not in it (?q=)
+    POST   /api/groups/{code}/members           owners, administrators    add {lan_ids}: all of them, or none
     PUT    /api/groups/{code}/members/{lan_id}  owners, administrators    add a member, or set is_owner
     DELETE /api/groups/{code}/members/{lan_id}  owners, administrators    remove a member
 
-EVERYONE (every active user) is listed but can't be changed.
+EVERYONE (every active user) is listed but can't be changed. Admin (administrators of every system)
+is built in: administrators add and remove its members (it has no owners), but it can't be renamed or
+deleted, and it always keeps an active member.
 """
 
 from fastapi import APIRouter, Response, status
 
 from app.auth.dependencies import CurrentUser
 from app.core.errors import NotFound
+from app.core.paging import Col, Page, Paging, contains, page_list, page_of
 from app.db.session import Db
 from app.users import service
 from app.users.authorization import Can
 from app.users.catalog import P
 from app.users.models import GroupKind, UserGroup
 from app.users.routers.common import ADMINISTRATION, FORBIDDEN_403, GroupCode, LanId
-from app.users.schemas import GroupDetailOut, GroupIn, GroupOut, GroupPatch, MemberIn, MemberOut
+from app.users.schemas import (
+    GroupDetailOut,
+    GroupIn,
+    GroupOut,
+    GroupPatch,
+    MemberCandidateOut,
+    MemberIn,
+    MemberOut,
+    MembersAddIn,
+)
 
 router = APIRouter(prefix="/groups", tags=["groups"])
 NOT_FOUND = {404: {"description": "No such group (or user)"}}
@@ -44,11 +58,19 @@ def _detail(db, group: UserGroup, me) -> GroupDetailOut:
     return GroupDetailOut(**_out(db, group, me).model_dump(), members=members)
 
 
-@router.get("", response_model=list[GroupOut])
-def list_groups(db: Db, p: CurrentUser) -> list[GroupOut]:
+KIND_ORDER = {GroupKind.EVERYONE: 0, GroupKind.ADMINS: 1, GroupKind.MANAGED: 2}
+GROUP_SORT = {"name": Col(lambda g: g.name), "code": Col(lambda g: g.code), "kind": Col(lambda g: KIND_ORDER[g.kind]),
+              "members": Col(lambda g: g.member_count, desc=True)}
+
+
+@router.get("", response_model=Page[GroupOut])
+def list_groups(db: Db, p: CurrentUser, pg: Paging) -> Page[GroupOut]:
+    """A page of the groups you can see (?q= name or code). Built-in ones sort first by kind."""
     me = service.actor(db, p.lan_id)
     counts = service.member_counts(db)
-    return [_out(db, g, me, counts) for g in service.list_groups(db, me)]
+    every = [_out(db, g, me, counts) for g in service.list_groups(db, me)]
+    items, total = page_list(every, pg, GROUP_SORT, "kind", lambda g, q: contains(q, g.name, g.code))
+    return Page[GroupOut](**page_of(items, total, pg))
 
 
 @router.get("/{code}", response_model=GroupDetailOut, responses=NOT_FOUND)
@@ -83,6 +105,28 @@ def update_group(code: GroupCode, body: GroupPatch, db: Db, p: CurrentUser) -> G
 def delete_group(code: GroupCode, db: Db, p: CurrentUser) -> Response:
     service.delete_group(db, service.actor(db, p.lan_id), service.require_group(db, code))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+CANDIDATE_SORT = {"name": Col(lambda c: c.display_name), "id": Col(lambda c: c.lan_id), "detail": Col(lambda c: c.department)}
+
+
+@router.get("/{code}/candidates", response_model=Page[MemberCandidateOut], responses={**FORBIDDEN_403, **NOT_FOUND})
+def member_candidates(code: GroupCode, db: Db, p: CurrentUser, pg: Paging) -> Page[MemberCandidateOut]:
+    """A page of the active users who could be added (?q= name, LAN ID or department)."""
+    me = service.actor(db, p.lan_id)
+    every = [MemberCandidateOut(lan_id=u.lan_id, display_name=u.display_name, department=u.department or "")
+             for u in service.member_candidates(db, me, service.require_group(db, code))]
+    items, total = page_list(every, pg, CANDIDATE_SORT, "name", lambda c, q: contains(q, c.display_name, c.lan_id, c.department))
+    return Page[MemberCandidateOut](**page_of(items, total, pg))
+
+
+@router.post("/{code}/members", response_model=GroupDetailOut,
+             responses={**FORBIDDEN_403, **NOT_FOUND, 409: {"description": "Inactive, or already a member: nothing added"}})
+def add_members(code: GroupCode, body: MembersAddIn, db: Db, p: CurrentUser) -> GroupDetailOut:
+    me = service.actor(db, p.lan_id)
+    group = service.require_group(db, code)
+    service.add_members(db, me, group, body.lan_ids)
+    return _detail(db, group, me)
 
 
 @router.put("/{code}/members/{lan_id}", response_model=GroupDetailOut,

@@ -14,7 +14,7 @@ import { CheckIcon, ChevronIcon } from "./Icons";
 
 /**
  * Every dropdown (see DROPDOWNS in tokens.css). It looks like a text field with the standard
- * chevron and opens Data Hub's own list: a white panel under the field, about eight rows tall
+ * chevron and opens Enterprise Data & Knowledge Portal's own list: a white panel under the field, about eight rows tall
  * and then scrolling, the chosen row ticked, the row under the pointer or keyboard highlighted.
  * The operating system's menus are never used, so every dropdown looks the same everywhere.
  *

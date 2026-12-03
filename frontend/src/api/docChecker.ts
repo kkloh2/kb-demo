@@ -63,14 +63,25 @@ export interface CheckDetail extends Check {
 
 export const isWaiting = (c: Pick<Check, "status">) => c.status === "PENDING" || c.status === "RUNNING";
 
-export const listChecks = (t: string) => api<Check[]>(t, "/doc-checker/checks");
-export const getCheck = (t: string, id: string) => api<CheckDetail>(t, `/doc-checker/checks/${id}`);
-export const checkMarkdown = (t: string, id: string) => apiBlob(t, `/doc-checker/checks/${id}/markdown`);
+/** One uploaded file's check, worked out now and not stored anywhere. */
+export interface CheckResult {
+  file_name: string;
+  file_type: string;
+  size: number;
+  status: "DONE" | "FAILED";
+  score: number | null;
+  grade: string | null;
+  units: number | null;
+  unit_name: string | null;
+  error: string | null;
+  report: Report | null;
+  markdown: string | null; // the text an AI tool would read
+}
 
-export function uploadChecks(t: string, files: File[]): Promise<Check[]> {
+export function checkFile(t: string, file: File): Promise<CheckResult> {
   const body = new FormData();
-  files.forEach((f) => body.append("files", f, f.name));
-  return api<Check[]>(t, "/doc-checker/checks", { method: "POST", body });
+  body.append("file", file, file.name);
+  return api<CheckResult>(t, "/doc-checker/check", { method: "POST", body });
 }
 
 const kbItem = (kbId: string, itemId: string) => `/knowledge-bases/${kbId}/items/${encodeURIComponent(itemId)}/check`;

@@ -108,7 +108,7 @@ def test_everyone_counts_for_every_active_user(client, login, demo):
     _grant(client, admin, demo["root"], "USER", group="EVERYONE")
     _grant(client, admin, demo["a"], "VIEWER", group="EVERYONE")
     assert _perms("analyst", demo["a"]) == {"demo.item.view"}
-    assert _modules(client, analyst) == ["DEMO", "DOC_CHECKER"]
+    assert _modules(client, analyst) == ["DEMO", "SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"]
     client.post("/api/users/analyst/deactivate", headers=admin)
     assert _perms("analyst", demo["a"]) == frozenset()
 
@@ -137,11 +137,11 @@ def test_deleted_nodes_count_for_nothing(client, login, demo):
 def test_a_change_applies_to_the_next_request_without_signing_in_again(client, login, demo):
     admin = login("admin")
     analyst = login("analyst")
-    assert _modules(client, analyst) == ["DOC_CHECKER"]  # open to everyone
+    assert _modules(client, analyst) == ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"]  # open to everyone
     gid = _grant(client, admin, demo["root"], "USER", lan_id="analyst").json()["id"]
-    assert _modules(client, analyst) == ["DEMO", "DOC_CHECKER"]  # same token
+    assert _modules(client, analyst) == ["DEMO", "SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"]  # same token
     client.delete(f"/api/nodes/{demo['root']}/grants/{gid}", headers=admin)
-    assert _modules(client, analyst) == ["DOC_CHECKER"]  # open to everyone
+    assert _modules(client, analyst) == ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"]  # open to everyone
 
 
 # --------------------------------------------------------------------------- navigation and the auto USER grant
@@ -150,14 +150,14 @@ def test_a_change_applies_to_the_next_request_without_signing_in_again(client, l
 def test_modules_are_in_navigation_order(client, login, demo):
     admin = login("admin")
     _grant(client, admin, demo["root"], "USER", lan_id="admin")
-    assert _modules(client, admin) == ["DEMO", "KNOWLEDGE_BASES", "DOC_CHECKER", "ADMINISTRATION"]  # nav_order 10, 20, 30, 90
+    assert _modules(client, admin) == ["DEMO", "SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER", "ADMINISTRATION"]  # nav_order 10, 10, 20, 30, 90 (ties by code)
 
 
 def test_a_grant_below_the_root_adds_user_at_the_root(client, login, demo):
     admin = login("admin")
     analyst = login("analyst")
     _grant(client, admin, demo["a"], "VIEWER", lan_id="analyst")
-    assert _modules(client, analyst) == ["DEMO", "DOC_CHECKER"]
+    assert _modules(client, analyst) == ["DEMO", "SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"]
     root_grants = client.get(f"/api/nodes/{demo['root']}/grants", headers=admin).json()
     assert [(g["principal"], g["role"], g["source"], g["granted_by"]) for g in root_grants] == [
         ("analyst", "USER", "AUTO", "admin")]
@@ -178,14 +178,14 @@ def test_removing_the_node_grant_keeps_the_auto_user_grant(client, login, demo):
     analyst = login("analyst")
     gid = _grant(client, admin, demo["a"], "VIEWER", lan_id="analyst").json()["id"]
     client.delete(f"/api/nodes/{demo['a']}/grants/{gid}", headers=admin)
-    assert _modules(client, analyst) == ["DEMO", "DOC_CHECKER"]
+    assert _modules(client, analyst) == ["DEMO", "SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"]
 
 
 def test_the_auto_grant_is_audited(client, login, demo):
     admin = login("admin")
     login("analyst")
     _grant(client, admin, demo["a"], "VIEWER", lan_id="analyst")
-    events = client.get("/api/audit?action=system.user.auto_granted", headers=admin).json()
+    events = client.get("/api/audit?action=system.user.auto_granted&page_size=100", headers=admin).json()["items"]
     assert len(events) == 1 and events[0]["details"]["because_of_node"] == demo["a"]
 
 
@@ -207,7 +207,7 @@ def test_admin_sees_where_a_users_access_comes_from(client, login, demo):
     _grant(client, admin, demo["b"], "EDITOR", group="EVERYONE")
     _grant(client, admin, demo["b"], "VIEWER", lan_id="analyst")
     a = client.get("/api/users/analyst/access", headers=admin).json()
-    assert a["modules"] == ["DEMO", "DOC_CHECKER"]
+    assert a["modules"] == ["DEMO", "SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"]
     assert a["groups"] == [{"code": "RISK_MANAGERS", "name": "Risk Managers", "is_owner": True}]
     seen = {(g["node_name"], g["role"], g["via"], g["source"]) for g in a["grants"]}
     assert {("Item A", "VIEWER", "RISK_MANAGERS", "MANUAL"), ("Item B", "EDITOR", "EVERYONE", "MANUAL"),
@@ -221,26 +221,49 @@ def _admin_root(client, admin):
     return next(s for s in client.get("/api/systems", headers=admin).json() if s["code"] == "ADMINISTRATION")["root_node_id"]
 
 
-def test_the_last_admin_grant_cannot_be_removed(client, login):
-    admin = login("admin")
-    root = _admin_root(client, admin)
-    gid = client.get(f"/api/nodes/{root}/grants", headers=admin).json()[0]["id"]
-    assert client.delete(f"/api/nodes/{root}/grants/{gid}", headers=admin).status_code == 409
-
-
-def test_admins_through_a_group_count(client, login):
+def test_administrators_are_the_admin_group_and_there_is_no_admin_role(client, login):
     admin = login("admin")
     login("analyst")
     root = _admin_root(client, admin)
-    client.post("/api/groups", headers=admin, json={"name": "Platform Admins", "owners": ["analyst"]})
-    _grant(client, admin, root, "ADMIN", group="PLATFORM_ADMINS")
-    gid = next(g["id"] for g in client.get(f"/api/nodes/{root}/grants", headers=admin).json() if g["principal"] == "admin")
-    assert client.delete(f"/api/nodes/{root}/grants/{gid}", headers=admin).status_code == 204
+    assert client.get(f"/api/nodes/{root}/grants", headers=admin).json() == []  # nobody holds a role there
+    r = _grant(client, admin, root, "ADMIN", lan_id="analyst")
+    assert r.status_code == 422  # no such role any more: being an administrator is being in the group
+    for system in ("KNOWLEDGE_BASES", "SPACES"):
+        sroot = next(s for s in client.get("/api/systems", headers=admin).json() if s["code"] == system)["root_node_id"]
+        assert _grant(client, admin, sroot, "ADMIN", lan_id="analyst").status_code == 422
+    # Individual roles on a single item still work.
+    space = client.post("/api/spaces", headers=admin, json={"name": "Ops"}).json()
+    assert client.post(f"/api/spaces/{space['id']}/members", headers=admin,
+                       json={"people": [{"lan_id": "analyst"}], "roles": ["OWNER"]}).status_code == 201
+
+
+def test_the_last_administrator_stays(client, login):
+    admin = login("admin")
+    assert client.delete("/api/groups/ADMIN/members/admin", headers=admin).status_code == 409  # the only member
+    assert client.post("/api/users/admin/deactivate", headers=admin).status_code == 409
+
+
+def test_the_admin_group(client, login):
+    """Built in: administrators of every system. Admins add and remove members (no owners); it keeps an
+    active member, can't be renamed or deleted, and isn't shared (it sees everything already)."""
+    admin = login("admin")
+    login("analyst")
+    assert _modules(client, admin) == ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER", "ADMINISTRATION"]
+    r = client.put("/api/groups/ADMIN/members/analyst", headers=admin, json={"is_owner": True})
+    assert r.status_code == 200 and {m["lan_id"]: m["is_owner"] for m in r.json()["members"]} == {"admin": False, "analyst": False}
     analyst = login("analyst")
-    assert _modules(client, analyst) == ["DOC_CHECKER", "ADMINISTRATION"]
-    # the group now holds the only ADMIN: its last active member can't leave, and it can't be deleted
-    assert client.delete("/api/groups/platform_admins/members/analyst", headers=analyst).status_code == 409
-    assert client.delete("/api/groups/platform_admins", headers=analyst).status_code == 409
+    assert _modules(client, analyst) == ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER", "ADMINISTRATION"]
+    assert client.get("/api/knowledge-bases", headers=analyst).json()["can_create"] is True
+    assert client.get("/api/spaces", headers=analyst).json()["can_create"] is True
+    assert client.delete("/api/groups/ADMIN/members/admin", headers=analyst).status_code == 204
+    assert _modules(client, admin) == ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"]  # straight away
+    assert client.delete("/api/groups/ADMIN/members/analyst", headers=analyst).status_code == 409  # the last one
+    assert client.patch("/api/groups/ADMIN", headers=analyst, json={"name": "Root"}).status_code == 409
+    assert client.delete("/api/groups/ADMIN", headers=analyst).status_code == 409
+    assert client.put("/api/groups/ADMIN/members/admin", headers=admin, json={"is_owner": False}).status_code == 403
+    space = client.post("/api/spaces", headers=analyst, json={"name": "Ops"}).json()
+    r = client.post(f"/api/spaces/{space['id']}/members", headers=analyst, json={"people": [{"group": "ADMIN"}], "roles": ["VIEWER"]})
+    assert r.status_code == 422 and "already has access" in r.json()["detail"]
 
 
 # --------------------------------------------------------------------------- guards
@@ -314,6 +337,7 @@ def test_roles_cannot_carry_another_systems_permissions(monkeypatch):
 
 def test_roles_catalogue_is_listed(client, login):
     r = client.get("/api/roles", headers=login("admin")).json()
-    admin = [(x["system"], x["node_type"], x["code"]) for x in r["roles"] if x["system"] == "ADMINISTRATION"]
-    assert admin == [("ADMINISTRATION", "ROOT", "ADMIN")]
-    assert len([p for p in r["permissions"] if p["system"] == "ADMINISTRATION"]) == 5
+    roots = {(x["system"], x["code"]) for x in r["roles"] if x["node_type"] == "ROOT"}
+    assert not any(code == "ADMIN" for _, code in roots)  # no ADMIN role: administrators are the Admin group
+    assert ("SPACES", "USER") in roots and ("KNOWLEDGE_BASES", "USER") in roots
+    assert len([p for p in r["permissions"] if p["system"] == "ADMINISTRATION"]) == 6  # use, users, groups, systems, audit, workflows

@@ -1,56 +1,55 @@
 """User endpoints (administrators: users.manage at the Administration root).
 
-    GET    /api/users                       every active user (?include_inactive=true for all), by LAN ID
+    GET    /api/users                       a page of users (?q= LAN ID or name, ?sort=, ?include_inactive=true)
     GET    /api/users/{lan_id}              one user
-    PUT    /api/users/{lan_id}              add a user before their first sign-in, or edit their details
     POST   /api/users/{lan_id}/deactivate   stop them signing in; their sessions end, their access is kept
     POST   /api/users/{lan_id}/reactivate   let them sign in again, with the access they had
     GET    /api/users/{lan_id}/access       their modules, groups, and every grant that counts for them
 
-Users are never deleted.
+Users are created when they first sign in (from their directory entry, refreshed at every
+sign-in); administrators don't add them. Users are never deleted.
 """
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter
+
+from sqlalchemy import select
 
 from app.auth.dependencies import CurrentUser
+from app.core.paging import Col, Page, Paging, page_of, page_query, search_any
 from app.db.base import utcnow
 from app.db.session import Db
 from app.users import access, service
 from app.users.authorization import Can
 from app.users.catalog import P
 from app.users.routers.common import ADMINISTRATION, FORBIDDEN_403, LanId, grant_fields, user_out
-from app.users.schemas import UserAccessOut, UserGrantOut, UserOut, UserUpsert
+from app.users.models import User, UserStatus
+from app.users.schemas import UserAccessOut, UserGrantOut, UserOut
 
 router = APIRouter(prefix="/users", tags=["users"])
 NOT_FOUND = {404: {"description": "No such user"}}
 
 
-@router.get("", response_model=list[UserOut], responses=FORBIDDEN_403)
+USER_SORT = {"lan_id": Col(User.lan_id), "name": Col(User.display_name), "department": Col(User.department),
+             "title": Col(User.title), "email": Col(User.email), "status": Col(User.status),
+             "last_login": Col(User.last_login_at, desc=True)}
+
+
+@router.get("", response_model=Page[UserOut], responses=FORBIDDEN_403)
 @Can(P.USERS_MANAGE, at=ADMINISTRATION)
-def list_users(db: Db, include_inactive: bool = False) -> list[UserOut]:
-    return [user_out(u) for u in service.list_users(db, include_inactive=include_inactive)]
+def list_users(db: Db, p: Paging, include_inactive: bool = False) -> Page[UserOut]:
+    query = select(User)
+    if not include_inactive:
+        query = query.where(User.status == UserStatus.ACTIVE)
+    if p.search:
+        query = query.where(search_any(p, User.lan_id, User.display_name))
+    rows, total = page_query(db, query, p, USER_SORT, "lan_id", User.id)
+    return Page[UserOut](**page_of([user_out(u) for u in rows], total, p))
 
 
 @router.get("/{lan_id}", response_model=UserOut, responses={**FORBIDDEN_403, **NOT_FOUND})
 @Can(P.USERS_MANAGE, at=ADMINISTRATION)
 def get_user(lan_id: LanId, db: Db) -> UserOut:
     return user_out(service.require_user(db, lan_id))
-
-
-@router.put(
-    "/{lan_id}",
-    response_model=UserOut,
-    responses={201: {"model": UserOut, "description": "User added"}, **FORBIDDEN_403,
-               409: {"description": "Email used by another user"}},
-)
-@Can(P.USERS_MANAGE, at=ADMINISTRATION)
-def upsert_user(lan_id: LanId, body: UserUpsert, db: Db, p: CurrentUser, response: Response) -> UserOut:
-    """Add the user (201) or update their details (200). The directory refreshes them at sign-in."""
-    result = service.upsert_user(db, service.actor(db, p.lan_id), lan_id, display_name=body.display_name,
-                                 email=body.email, department=body.department, title=body.title)
-    if result.created:
-        response.status_code = status.HTTP_201_CREATED
-    return user_out(result.user)
 
 
 @router.post(

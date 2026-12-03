@@ -17,10 +17,6 @@
   margin-bottom: var(--sp-4);
 }
 
-.check-report .data-table + .data-table {
-  margin-top: var(--sp-6);
-}
-
 .check-report ul {
   margin: 0;
   padding-left: 18px;
@@ -66,4 +62,9 @@
   min-width: 2.5ch;
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+/* The results below the page's drop zone (DocCheckerPage.tsx). */
+.doc-check-results {
+  margin-top: var(--sp-5);
 }

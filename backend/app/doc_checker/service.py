@@ -1,28 +1,28 @@
 """The document checker: what's checked, in what order, and where results are kept.
 
-    submit_uploads(db, user, files)   save uploaded files and queue a check for each (PENDING)
+    check_upload(db, user, name, stream)   check one uploaded file now and hand back the result: the
+                                           file is kept in a temporary folder only while it's checked,
+                                           and neither it nor the result is stored
     queue_kb(kb_id)                   after a knowledge base's sync: queue its new and changed files,
                                       drop the checks of files that are gone (hooks.on_synced)
     claim() / process(check_id)       the worker takes the next PENDING check and runs it
     run_pending()                     run every waiting check now, one after another (tests, tools)
     recover()                         at start-up: checks left RUNNING by a stopped server go back to PENDING
 
-Uploads are checked before knowledge base files, so a person isn't kept waiting behind a large
-library. An uploaded file is kept only until its check finishes; the result (score, report,
-markdown) stays in doc_check, so a report is never worked out again. A knowledge base file is read
-straight from the knowledge base's staging folder, and checked again only when its content (cTag)
-changes.
+A knowledge base file is read straight from the knowledge base's staging folder, and checked again
+only when its content (cTag) changes; its result stays in doc_check.
 """
 
 import json
 import logging
 import re
-import shutil
+import tempfile
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
-from sqlalchemy import case, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.audit import service as audit
@@ -39,15 +39,11 @@ from app.users.catalog import SystemCode
 from app.users.models import HierarchyNode, User
 
 log = logging.getLogger("datahub")
-MAX_FILES = 20  # per upload
 
 
 def incoming_dir() -> Path:
+    """Where an uploaded file sits while it's being checked (a temporary folder per file)."""
     return Path(get_settings().doc_checker_dir or BACKEND_DIR / "data" / "doc-checker") / "incoming"
-
-
-def _upload_path(check: DocCheck) -> Path:
-    return incoming_dir() / str(check.id) / check.file_name
 
 
 def clean_name(name: str) -> str:
@@ -62,62 +58,44 @@ def clean_name(name: str) -> str:
 # --------------------------------------------------------------------------- uploads
 
 
-def submit_uploads(db: Session, user: User, files: list[tuple[str, BinaryIO]]) -> list[DocCheck]:
-    """Save the files and queue a check for each. All or nothing: one bad file refuses the lot."""
-    if not files:
-        raise InvalidRequest("Choose at least one file.")
-    if len(files) > MAX_FILES:
-        raise InvalidRequest(f"Check at most {MAX_FILES} files at a time.")
+@dataclass(frozen=True)
+class Checked:
+    file_name: str
+    file_type: str
+    size: int
+    outcome: runner.Outcome
+
+
+def check_upload(db: Session, user: User, raw_name: str, stream: BinaryIO) -> Checked:
+    """Check one uploaded file now. It's written to a temporary folder for the checker and deleted
+    straight after; nothing about the result is stored (the audit says who checked which file)."""
+    name = clean_name(raw_name)
+    file_type = runner.file_type(name) if name else None
+    if file_type is None:
+        raise InvalidRequest(f"{raw_name or 'That file'} isn't a PDF or PowerPoint file (.pdf, .pptx, .pptm).")
     limit = get_settings().doc_checker_max_mb * 1024 * 1024
-    names = [clean_name(n) for n, _ in files]
-    for raw, name in zip((n for n, _ in files), names):
-        if not name or runner.file_type(name) is None:
-            raise InvalidRequest(f"{raw or 'That file'} isn't a PDF or PowerPoint file (.pdf, .pptx, .pptm).")
-
-    saved: list[Path] = []
-    checks: list[DocCheck] = []
-    try:
-        for name, (_, stream) in zip(names, files):
-            check = DocCheck(id=uuid7(), source=Source.UPLOAD, file_name=name, file_type=runner.file_type(name),
-                             status=CheckStatus.PENDING, created_by_id=user.id)
-            dest = _upload_path(check)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            saved.append(dest.parent)
-            size = 0
-            with open(dest, "wb") as out:
-                while chunk := stream.read(1024 * 1024):
-                    size += len(chunk)
-                    if size > limit:
-                        raise InvalidRequest(f"{name} is larger than the {get_settings().doc_checker_max_mb} MB limit.")
-                    out.write(chunk)
-            if size == 0:
-                raise InvalidRequest(f"{name} is empty.")
-            check.size = size
-            checks.append(check)
-        db.add_all(checks)
+    incoming_dir().mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="check-", dir=incoming_dir()) as tmp:
+        path = Path(tmp) / name
+        size = 0
+        with open(path, "wb") as out:
+            while chunk := stream.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    raise InvalidRequest(f"{name} is larger than the {get_settings().doc_checker_max_mb} MB limit.")
+                out.write(chunk)
+        if size == 0:
+            raise InvalidRequest(f"{name} is empty.")
         root = access.root_node(db, SystemCode.DOC_CHECKER)
-        audit.record(db, "doc_check.requested", actor_id=user.id, system_code=root.system_code, node_id=root.id,
-                     target_type="doc_check", target_id=",".join(str(c.id) for c in checks),
-                     files=[c.file_name for c in checks])
+        audit.record(db, "doc_check.run", actor_id=user.id, system_code=root.system_code, node_id=root.id,
+                     target_type="file", target_id=name, files=[name])
         db.commit()
-    except Exception:
-        db.rollback()
-        for folder in saved:
-            shutil.rmtree(folder, ignore_errors=True)
-        raise
-    return checks
-
-
-def mine(db: Session, user: User) -> list[DocCheck]:
-    return list(db.scalars(select(DocCheck).where(DocCheck.source == Source.UPLOAD, DocCheck.created_by_id == user.id)
-                           .order_by(DocCheck.created_at.desc())))
-
-
-def require_mine(db: Session, user: User, check_id: uuid.UUID) -> DocCheck:
-    check = db.get(DocCheck, check_id)
-    if check is None or check.source != Source.UPLOAD or check.created_by_id != user.id:
-        raise NotFound("No such check.")  # someone else's check doesn't exist, as far as you're concerned
-    return check
+        try:
+            outcome = runner.run(path, name)
+        except Exception:
+            log.exception("Checking %s failed", name)
+            outcome = runner.Outcome(False, error="Something went wrong while checking this file.")
+    return Checked(name, file_type, size, outcome)
 
 
 # --------------------------------------------------------------------------- knowledge bases
@@ -186,11 +164,11 @@ def recover() -> None:
 
 
 def claim() -> uuid.UUID | None:
-    """Take the next waiting check (uploads first, then oldest first) and mark it RUNNING."""
+    """Take the next waiting check (oldest first) and mark it RUNNING."""
     with new_session() as db:
         for _ in range(5):  # another worker may take it first
             check_id = db.scalar(select(DocCheck.id).where(DocCheck.status == CheckStatus.PENDING)
-                                 .order_by(case((DocCheck.source == Source.UPLOAD, 0), else_=1), DocCheck.created_at)
+                                 .order_by(DocCheck.created_at)
                                  .limit(1))
             if check_id is None:
                 return None
@@ -209,19 +187,13 @@ def process(check_id: uuid.UUID) -> None:
         check = db.get(DocCheck, check_id)
         if check is None or check.status != CheckStatus.RUNNING:
             return
-        token, upload = check.started_at, check.source == Source.UPLOAD
-        if upload:
-            path, name = _upload_path(check), check.file_name
-            if not path.is_file():
-                _finish(db, check, runner.Outcome(False, error="The uploaded file is no longer there. Check it again."))
-                return
-        else:
-            found = _kb_file(db, check)
-            if found is None:  # the file or the knowledge base is gone, or it changed again: nothing to check
-                db.delete(check)
-                db.commit()
-                return
-            path, name = found
+        token = check.started_at
+        found = _kb_file(db, check)
+        if found is None:  # the file or the knowledge base is gone, or it changed again: nothing to check
+            db.delete(check)
+            db.commit()
+            return
+        path, name = found
 
     try:
         outcome = runner.run(path, name)
@@ -233,8 +205,6 @@ def process(check_id: uuid.UUID) -> None:
         check = db.get(DocCheck, check_id)
         if check is not None and check.status == CheckStatus.RUNNING and check.started_at == token:
             _finish(db, check, outcome)
-    if upload:
-        shutil.rmtree(path.parent, ignore_errors=True)  # only the result is kept
 
 
 def _kb_file(db: Session, check: DocCheck) -> tuple[Path, str] | None:

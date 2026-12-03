@@ -22,7 +22,7 @@ Each file is compared with what was synced before by its cTag, which changes wit
 The sync only deals with the knowledge base's staging folder (staging_path): downloads go there and
 deletions happen there; it's kept as a mirror of the selection. Copying staging to the storage
 base is a separate, downstream step (copy.py), run after the sync only when
-DATAHUB_KNOWLEDGE_BASE_COPY_MODE=after_sync.
+PORTAL_KNOWLEDGE_BASE_COPY_MODE=after_sync.
 
 After a sync that didn't fail, the hooks registered with hooks.on_synced() run (app.main wires them).
 

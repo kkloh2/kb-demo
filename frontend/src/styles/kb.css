@@ -168,62 +168,6 @@
 }
 
 /* ---------- Days a daily sync runs on ---------- */
-.day-picks {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.day-picks legend {
-  margin-bottom: 6px;
-  padding: 0;
-  font-weight: 600;
-}
-
-.day-picks__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-
-.day-pick {
-  position: relative;
-  cursor: pointer;
-}
-
-.day-pick input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.day-pick span {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 40px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--bg-surface);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.day-pick input:checked + span {
-  border-color: var(--brand-red);
-  background: var(--brand-red-050);
-  color: var(--brand-red-600);
-}
-
-.day-pick input:focus-visible + span {
-  box-shadow: var(--focus-ring);
-}
-
-.day-picks:has(.field-error) .day-pick span {
-  border-color: var(--danger);
-}
-
 /* ---------- Step 1: the link and its Validate button, then what's behind it ---------- */
 .inline-field {
   display: flex;

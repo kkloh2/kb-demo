@@ -1,71 +1,52 @@
-import { useMemo, useState } from "react";
-import type { Kb } from "../../api/knowledgeBases";
+import { useEffect, useRef, useState } from "react";
+import { listKbs, type Kb, type KbList as KbListData } from "../../api/knowledgeBases";
 import { Alert, ErrorMessage, when, type Message } from "../../components/common";
 import { PlusIcon, SearchIcon } from "../../components/Icons";
-import { Pager, usePagination } from "../../components/Pager";
+import { Pager } from "../../components/Pager";
+import { useServerList } from "../../components/ServerList";
 import { Select } from "../../components/Select";
-import { SortHeader, useSort } from "../../components/Sort";
+import { SortHeader } from "../../components/Sort";
 import { KB_STATUSES, KbStatusPill, kbLabel } from "./pills";
 
-const DAY_MS = 24 * 3600 * 1000;
 
 const AVAILABLE = ["ADDED", "MODIFIED", "UNMODIFIED"] as const;
 export const availableFiles = (kb: Kb) => AVAILABLE.reduce((n, s) => n + (kb.files[s] ?? 0), 0);
 
-/** Every knowledge base the person can see. */
-export function KbList({
-  items,
-  canCreate,
-  error,
-  notice,
-  onClearNotice,
-  onNew,
-  onOpen,
-}: {
-  items: Kb[] | null;
-  canCreate: boolean;
+const COLUMNS = { name: {}, status: {}, updated: { desc: true }, last: { desc: true } };
+const POLL_MS = 3000;
+
+/** The knowledge bases the person can see: paged, searched, filtered and sorted on the server. Polls while
+ *  any of them is syncing. `onLoaded` passes each answer up (e.g. can_create for the detail page). */
+export function KbList({ token, refresh, error, notice, onClearNotice, onError, onLoaded, onNew, onOpen }: {
+  token: string;
+  refresh: number; // bump to load the list again
   error: string | null;
   notice: Message | null;
   onClearNotice: () => void;
+  onError: (err: unknown) => void;
+  onLoaded: (list: KbListData) => void;
   onNew: () => void;
   onOpen: (kb: Kb) => void;
 }) {
-  const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
-
-  const filtered = useMemo(() => {
-    const qy = query.trim().toLowerCase();
-    return (items ?? []).filter(
-      (k) =>
-        (!qy || k.name.toLowerCase().includes(qy) || k.library_name.toLowerCase().includes(qy)) &&
-        (!status || k.sync_status === status),
-    );
-  }, [items, query, status]);
-
-  // The cards above the list: over every knowledge base the person can see, not just the filtered ones.
-  const stats = useMemo(() => {
-    if (!items) return null;
-    const since = Date.now() - DAY_MS;
-    const recent = (iso: string | null) => !!iso && new Date(iso).getTime() >= since;
-    return {
-      total: items.length,
-      changed: items.filter((k) => recent(k.last_changed_at)).length,
-      synced: items.filter((k) => recent(k.last_sync_at)).length,
-      upToDate: items.filter((k) => !k.running && k.sync_status === "READY").length, // last sync complete
-    };
-  }, [items]);
-
-  const { sorted, sort, toggle } = useSort(
-    filtered,
-    {
-      name: { value: (k) => k.name },
-      status: { value: (k) => kbLabel(k.sync_status) },
-      updated: { value: (k) => k.updated_at, desc: true },
-      last: { value: (k) => k.last_sync_at, desc: true },
-    },
-    { key: "name", dir: "asc" },
-  );
-  const { rows, ...pager } = usePagination(sorted);
+  const list = useServerList((p) => listKbs(token, p, status), COLUMNS, { key: "name", dir: "asc" }, onError, { status, refresh });
+  const { rows, sort, toggle, pager } = list;
+  const canCreate = !!list.data?.can_create;
+  const st = list.data?.stats;
+  const stats = st ? { total: st.total, changed: st.changed_24h, synced: st.synced_24h, upToDate: st.up_to_date } : null;
+  const loaded = useRef(onLoaded);
+  loaded.current = onLoaded;
+  useEffect(() => {
+    if (list.data) loaded.current(list.data);
+  }, [list.data]);
+  // While something is syncing, keep the list current.
+  const running = (st?.running ?? 0) > 0;
+  const reload = list.reload;
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(reload, POLL_MS);
+    return () => clearInterval(t);
+  }, [running, reload]);
 
   return (
     <div className="page">
@@ -91,25 +72,13 @@ export function KbList({
           <span className="stat__label">Up to date</span>
         </li>
       </ul>
-      <section className="panel" aria-labelledby="kb-title">
-        <div className="panel__head">
-          <h2 id="kb-title" className="panel__title">
-            Manage knowledge bases
-          </h2>
-          {canCreate && (
-            <button type="button" className="btn-primary" onClick={onNew}>
-              <PlusIcon />
-              Create knowledge base
-            </button>
-          )}
-        </div>
-
+      <section className="panel" aria-label="Knowledge bases">
         <Alert tone={notice?.tone} onClose={onClearNotice}>{notice?.text}</Alert>
 
         <div className="toolbar">
           <label className="search">
             <SearchIcon />
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+            <input type="search" value={list.query} onChange={(e) => list.setQuery(e.target.value)}
               placeholder="Search knowledge bases" aria-label="Search knowledge bases" />
           </label>
           <label className="filter">
@@ -123,15 +92,21 @@ export function KbList({
               ))}
             </Select>
           </label>
+          {canCreate && (
+            <button type="button" className="btn-primary toolbar__action" onClick={onNew}>
+              <PlusIcon />
+              Create knowledge base
+            </button>
+          )}
         </div>
 
         {error ? (
           <ErrorMessage>{error}</ErrorMessage>
-        ) : items === null ? (
+        ) : list.data === null ? (
           <p className="admin-message">Loading knowledge bases…</p>
-        ) : items.length === 0 ? (
+        ) : list.data.stats.total === 0 ? (
           <p className="admin-message">No knowledge bases yet.</p>
-        ) : filtered.length === 0 ? (
+        ) : list.total === 0 ? (
           <p className="admin-message">Nothing matches.</p>
         ) : (
           <>

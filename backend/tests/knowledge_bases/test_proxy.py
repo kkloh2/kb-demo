@@ -1,5 +1,5 @@
 """The proxy (http.py): the sign-in (MSAL) and Graph both go through one requests.Session with
-DATAHUB_SHAREPOINT_PROXY and DATAHUB_SHAREPOINT_CA_BUNDLE; the environment's proxy variables are ignored."""
+PORTAL_SHAREPOINT_PROXY and PORTAL_SHAREPOINT_CA_BUNDLE; the environment's proxy variables are ignored."""
 
 import socket
 import threading

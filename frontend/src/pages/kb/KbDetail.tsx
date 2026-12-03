@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { listRuns, type KbDetail as Kb, type Run, type ScopeEntry } from "../../api/knowledgeBases";
+import { latestRuns, type KbDetail as Kb, type Run, type ScopeEntry } from "../../api/knowledgeBases";
 import { Alert, useErrors, when, type Message } from "../../components/common";
 import { BookIcon, ChevronIcon, EditIcon, SyncIcon, TrashIcon } from "../../components/Icons";
 import { Modal } from "../../components/Modal";
@@ -38,7 +38,7 @@ export function KbDetail({ token, kb, isAdmin, notice, error, onClearMessage, on
     { key: "synced", label: "Synced content" },
     { key: "schedules", label: "Sync schedules" },
     { key: "reports", label: "Sync reports" },
-    { key: "users", label: "Users" },
+    ...(manage || isAdmin ? [{ key: "users" as Tab, label: "Users & Groups" }] : []),
     ...(manage ? [{ key: "settings" as Tab, label: "Settings" }] : []),
   ];
   const syncing = kb.running || kb.sync_status === "SYNCING";
@@ -48,7 +48,7 @@ export function KbDetail({ token, kb, isAdmin, notice, error, onClearMessage, on
   const [runId, setRunId] = useState<string | null>(null);
   const { error: runsError, fail } = useErrors(onSessionEnded);
   useEffect(() => {
-    listRuns(token, kb.id).then(setRuns).catch(fail);
+    latestRuns(token, kb.id).then(setRuns).catch(fail); // the latest 100, for picking a report
   }, [token, kb.id, kb.last_sync_at, kb.running, fail]);
 
   return (
@@ -109,9 +109,7 @@ export function KbDetail({ token, kb, isAdmin, notice, error, onClearMessage, on
           <ReportsTab token={token} kb={kb} runs={runs} error={runsError} runId={runId} onPick={setRunId}
             onSessionEnded={onSessionEnded} />
         )}
-        {tab === "users" && (
-          <UsersTab token={token} kb={kb} canManage={manage || isAdmin} onSessionEnded={onSessionEnded} />
-        )}
+        {tab === "users" && (manage || isAdmin) && <UsersTab token={token} kb={kb} onSessionEnded={onSessionEnded} />}
         {tab === "settings" && manage && (
           <SettingsTab token={token} kb={kb} isAdmin={isAdmin} syncing={syncing} onSaved={onSaved} onDelete={onDelete}
             onSessionEnded={onSessionEnded} />

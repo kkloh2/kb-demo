@@ -1,6 +1,6 @@
 """Authentication: sign-in with LAN ID and password, JWT access tokens, sessions, sign-out.
 
-The password is checked by the directory (ldap.py); Data Hub stores no passwords.
+The password is checked by the directory (ldap.py); Enterprise Data & Knowledge Portal stores no passwords.
 Auth is self-contained: it imports no other feature. People are identified by LAN ID; other
 modules (users, ...) take part in sign-in through hooks.py and require sign-in with CurrentUser.
 

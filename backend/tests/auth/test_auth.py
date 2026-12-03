@@ -59,7 +59,7 @@ def test_empty_fields_are_rejected(client):
 
 
 def test_repeated_failures_do_not_lock_the_account(client, login):
-    """Lockout is the directory's job: Data Hub never blocks a correct password."""
+    """Lockout is the directory's job: Enterprise Data & Knowledge Portal never blocks a correct password."""
     login("analyst")
     for _ in range(10):
         assert client.post("/api/auth/login", json={"username": "analyst", "password": "bad"}).status_code == 401
@@ -88,7 +88,7 @@ def test_me_returns_the_signed_in_user(client, login):
     assert r.status_code == 200
     assert r.json() == {
         "username": "admin",
-        "display_name": "Data Hub Admin",
+        "display_name": "Portal Admin",
         "email": "admin@datahub.local",
         "department": "Technology",
         "title": "Platform Administrator",
@@ -111,12 +111,12 @@ def test_hooks_do_not_run_when_the_directory_refuses(client, monkeypatch):
 
 def test_a_hook_can_refuse_sign_in(client, monkeypatch):
     def refuse(db, who):
-        raise Unauthenticated("Your Data Hub access has been removed.")
+        raise Unauthenticated("Your Enterprise Data & Knowledge Portal access has been removed.")
 
     monkeypatch.setattr(hooks, "_sign_in_hooks", [refuse])
     r = client.post("/api/auth/login", json={"username": "analyst", "password": "datahub123"})
     assert r.status_code == 401
-    assert r.json()["detail"] == "Your Data Hub access has been removed."
+    assert r.json()["detail"] == "Your Enterprise Data & Knowledge Portal access has been removed."
     with new_session() as db:
         assert db.query(AuthSession).count() == 0
 

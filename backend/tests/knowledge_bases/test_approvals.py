@@ -72,7 +72,7 @@ def test_evidence_is_kept_in_the_database_and_can_be_viewed(client, login, fake)
 
     for folder in (kb["staging_path"], kb["storage_base"]):  # never written to staging or storage
         assert not any(p.name.startswith("Approval") for p in Path(folder).rglob("*")) if Path(folder).exists() else True
-    events = [e for e in client.get("/api/audit", headers=admin).json() if e["action"] == "kb.approval_added"]
+    events = [e for e in client.get("/api/audit?page_size=100", headers=admin).json()["items"] if e["action"] == "kb.approval_added"]
     assert [f["name"] for f in events[0]["details"]["files"]] == ["Approval.pdf", "Approval email.msg"]
 
 
@@ -89,7 +89,7 @@ def test_owners_add_and_remove_but_never_the_last(client, login, fake):
     assert client.delete(f"{url}/{only['id']}", headers=admin).status_code == 204
     assert [f["file_name"] for f in client.get(url, headers=admin).json()] == ["Approval email.msg"]
     assert client.get(f"{url}/{only['id']}/file", headers=admin).status_code == 404
-    removed = [e for e in client.get("/api/audit", headers=admin).json() if e["action"] == "kb.approval_removed"]
+    removed = [e for e in client.get("/api/audit?page_size=100", headers=admin).json()["items"] if e["action"] == "kb.approval_removed"]
     assert removed[0]["details"]["file"]["name"] == "Approval.pdf"
 
     assert client.post(url, headers=admin).status_code == 422  # nothing to add

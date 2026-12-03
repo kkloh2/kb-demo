@@ -1,6 +1,6 @@
 """Knowledge base endpoints.
 
-    GET    /api/knowledge-bases                       knowledge_bases.use (root)    the ones you can see
+    GET    /api/knowledge-bases                       knowledge_bases.use (root)    a page of the ones you can see, with stats
     POST   /api/knowledge-bases/resolve               knowledge_bases.create (root) the library a link points to
     GET    /api/knowledge-bases/preview               knowledge_bases.create (root) a library's name and top level (?drive_id)
     GET    /api/knowledge-bases/browse                knowledge_bases.create (root) one page of a folder (?drive_id&item_id[&cursor])
@@ -11,26 +11,31 @@
     PATCH  /api/knowledge-bases/{id}                  knowledge_bases.manage        change; a new selection or limit re-syncs
     DELETE /api/knowledge-bases/{id}                  knowledge_bases.manage        delete it and its local copies
     POST   /api/knowledge-bases/{id}/sync             knowledge_bases.manage        sync now (202)
-    GET    /api/knowledge-bases/{id}/items            knowledge_bases.view          the files, as in SharePoint after the last sync
+    GET    /api/knowledge-bases/{id}/items            knowledge_bases.view          a page of the files, as in SharePoint after the last sync
     GET    /api/knowledge-bases/{id}/items/{item_id}/file  knowledge_bases.view     a synced file's local copy, to view inline
-    GET    /api/knowledge-bases/{id}/runs             knowledge_bases.view          sync history, newest first
-    GET    /api/knowledge-bases/{id}/runs/{run_id}    knowledge_bases.view          one sync's report
+    GET    /api/knowledge-bases/{id}/runs             knowledge_bases.view          a page of the sync history, newest first
+    GET    /api/knowledge-bases/{id}/runs/{run_id}    knowledge_bases.view          one sync, and a page of its report
+    GET    /api/knowledge-bases/{id}/runs/{run_id}/items.csv  knowledge_bases.view  its whole report (filtered), as CSV
     GET    /api/knowledge-bases/{id}/approvals        knowledge_bases.view          the approval evidence (no content)
     GET    /api/knowledge-bases/{id}/approvals/{file_id}/file  knowledge_bases.view one evidence file
     POST   /api/knowledge-bases/{id}/approvals        manage, or create (root)      add evidence files (multipart "files")
     DELETE /api/knowledge-bases/{id}/approvals/{file_id}  manage, or create (root)  remove one (never the last)
-    GET    /api/knowledge-bases/{id}/members          knowledge_bases.view          who it's shared with
-    GET    /api/knowledge-bases/{id}/members/candidates  manage, or create (root)   users and groups to share with (?q)
-    POST   /api/knowledge-bases/{id}/members          manage, or create (root)      share {lan_id | group, role}
+    GET    /api/knowledge-bases/{id}/members          manage, or create (root)      a page of who it's shared with (owners only)
+    GET    /api/knowledge-bases/{id}/members/candidates  manage, or create (root)   a page of users and groups to share with
+    POST   /api/knowledge-bases/{id}/members          manage, or create (root)      share with several {people, role}: all or none
     PATCH  /api/knowledge-bases/{id}/members/{grant_id}  manage, or create (root)   change the role {role}
     DELETE /api/knowledge-bases/{id}/members/{grant_id}  manage, or create (root)   stop sharing (never the last owner)
 """
 
-from typing import Annotated
+from typing import Annotated, Literal
 
+import csv
+import io
 import mimetypes
 import urllib.parse
 import uuid
+from dataclasses import replace
+from datetime import timedelta
 
 from fastapi import APIRouter, File, Form, Query, Response, UploadFile, status
 from fastapi.exceptions import RequestValidationError
@@ -38,9 +43,12 @@ from pydantic import ValidationError
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
+
 from app.auth.dependencies import CurrentUser
 from app.core.config import get_settings
 from app.core.errors import Conflict, Forbidden, NotFound
+from app.core.paging import Col, Page, Paging, contains, page_list, page_of, page_query, search_any
+from app.db.base import utcnow
 from app.db.session import Db
 from app.knowledge_bases import approvals, members, service, source, sync
 from app.knowledge_bases import storage
@@ -48,8 +56,9 @@ from app.knowledge_bases.models import KbItem, KbSyncItem, KbSyncRun, KnowledgeB
 from app.knowledge_bases.schemas import (
     ApprovalFileOut,
     CandidateOut,
-    MemberIn,
+    MembersAddIn,
     MemberOut,
+    MemberPageOut,
     MemberPatch,
     BrowsePageOut,
     EntryOut,
@@ -59,6 +68,7 @@ from app.knowledge_bases.schemas import (
     KbListOut,
     KbOut,
     KbPatch,
+    KbStatsOut,
     LibraryOut,
     PreviewOut,
     ResolveIn,
@@ -99,7 +109,7 @@ def _kb_fields(db, kb: KnowledgeBase, node: HierarchyNode, perms, files: dict[st
 
 def _detail(db, kb_id: uuid.UUID, me: User) -> KbDetailOut:
     kb, node = service.require_kb(db, kb_id)
-    perms = access.permissions_at(db, me, node.id)
+    perms = service.permissions_on(db, me, node)
     return KbDetailOut(
         **_kb_fields(db, kb, node, perms, service.counts(db, [kb_id])[kb_id], service.last_changed(db, [kb_id]).get(kb_id)),
         drive_id=kb.drive_id, root_item_id=kb.root_item_id,
@@ -126,22 +136,36 @@ def _run_out(db, r: KbSyncRun) -> dict:
 # --------------------------------------------------------------------------- list and create
 
 
+KB_SORT = {"name": Col(lambda k: k.name), "status": Col(lambda k: k.sync_status),
+           "updated": Col(lambda k: k.updated_at, desc=True), "last": Col(lambda k: k.last_sync_at, desc=True)}
+
+
 @router.get("", response_model=KbListOut, responses=DENIED)
 @Can(P.KB_USE, at=ROOT)
-def list_kbs(db: Db, p: CurrentUser) -> KbListOut:
+def list_kbs(db: Db, p: CurrentUser, pg: Paging, sync_status: Annotated[str | None, Query(alias="status")] = None) -> KbListOut:
+    """A page of the ones you can see (?q= name or library, ?status=); `stats` covers all of them."""
     me = users.actor(db, p.lan_id)
     rows = service.visible(db, me)
     ids = [kb.id for kb, _, _ in rows]
     files = service.counts(db, ids)
     changed = service.last_changed(db, ids)
     root = access.root_node(db, SystemCode.KNOWLEDGE_BASES)
+    every = [KbOut(**_kb_fields(db, kb, node, perms, files[kb.id], changed.get(kb.id))) for kb, node, perms in rows]
+    since = utcnow() - timedelta(days=1)
+    stats = KbStatsOut(total=len(every), changed_24h=sum(1 for k in every if k.last_changed_at and k.last_changed_at >= since),
+                       synced_24h=sum(1 for k in every if k.last_sync_at and k.last_sync_at >= since),
+                       up_to_date=sum(1 for k in every if not k.running and k.sync_status == "READY"),
+                       running=sum(1 for k in every if k.running or k.sync_status == "SYNCING"))
+    shown = [k for k in every if not sync_status or k.sync_status == sync_status]
+    items, total = page_list(shown, pg, KB_SORT, "name", lambda k, q: contains(q, k.name, k.library_name))
     return KbListOut(
+        **page_of(items, total, pg),
         can_create=access.can(db, me, P.KB_CREATE, root.id),
         staging_roots=storage.staging_roots(), storage_roots=storage.storage_roots(),
         copy_mode=get_settings().knowledge_base_copy_mode, view_from=get_settings().knowledge_base_view_from,
         mock=source.is_mock(),
         timezone=get_settings().knowledge_base_timezone,
-        items=[KbOut(**_kb_fields(db, kb, node, perms, files[kb.id], changed.get(kb.id))) for kb, node, perms in rows],
+        stats=stats,
     )
 
 
@@ -193,12 +217,14 @@ def create_kb(db: Db, p: CurrentUser, response: Response, data: Annotated[str, F
 
 
 @router.get("/{kb_id}", response_model=KbDetailOut, responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
 @Can(P.KB_VIEW, at=KB)
 def get_kb(kb_id: uuid.UUID, db: Db, p: CurrentUser) -> KbDetailOut:
     return _detail(db, kb_id, users.actor(db, p.lan_id))
 
 
 @router.get("/{kb_id}/browse", response_model=BrowsePageOut, responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
 @Can(P.KB_MANAGE, at=KB)
 def browse_kb(kb_id: uuid.UUID, db: Db, item_id: str | None = None, cursor: str | None = None) -> BrowsePageOut:
     kb, _ = service.require_kb(db, kb_id)
@@ -207,6 +233,7 @@ def browse_kb(kb_id: uuid.UUID, db: Db, item_id: str | None = None, cursor: str 
 
 
 @router.patch("/{kb_id}", response_model=KbDetailOut, responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
 @Can(P.KB_MANAGE, at=KB)
 def update_kb(kb_id: uuid.UUID, body: KbPatch, db: Db, p: CurrentUser) -> KbDetailOut:
     me = users.actor(db, p.lan_id)
@@ -225,6 +252,7 @@ def update_kb(kb_id: uuid.UUID, body: KbPatch, db: Db, p: CurrentUser) -> KbDeta
 
 
 @router.delete("/{kb_id}", status_code=status.HTTP_204_NO_CONTENT, responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
 @Can(P.KB_MANAGE, at=KB)
 def delete_kb(kb_id: uuid.UUID, db: Db, p: CurrentUser) -> Response:
     service.delete(db, users.actor(db, p.lan_id), kb_id)
@@ -233,6 +261,7 @@ def delete_kb(kb_id: uuid.UUID, db: Db, p: CurrentUser) -> Response:
 
 @router.post("/{kb_id}/sync", status_code=status.HTTP_202_ACCEPTED, response_model=KbDetailOut,
              responses={**DENIED, **MISSING, 409: {"description": "Already syncing"}})
+@Can(P.KB_CREATE, at=ROOT)
 @Can(P.KB_MANAGE, at=KB)
 def sync_now(kb_id: uuid.UUID, db: Db, p: CurrentUser) -> KbDetailOut:
     me = users.actor(db, p.lan_id)
@@ -242,20 +271,34 @@ def sync_now(kb_id: uuid.UUID, db: Db, p: CurrentUser) -> KbDetailOut:
     return _detail(db, kb_id, me)
 
 
-@router.get("/{kb_id}/items", response_model=list[ItemOut], responses={**DENIED, **MISSING})
+ITEM_SORT = {"name": Col(KbItem.name), "path": Col(KbItem.path), "status": Col(KbItem.status),
+             "size": Col(KbItem.size, desc=True), "updated": Col(KbItem.synced_at, desc=True)}
+
+
+@router.get("/{kb_id}/items", response_model=Page[ItemOut], responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
 @Can(P.KB_VIEW, at=KB)
-def list_items(kb_id: uuid.UUID, db: Db) -> list[ItemOut]:
+def list_items(kb_id: uuid.UUID, db: Db, pg: Paging,
+               item_status: Annotated[str | None, Query(alias="status")] = None) -> Page[ItemOut]:
+    """A page of the files, as in SharePoint after the last sync (?q= path, ?status=)."""
     kb, _ = service.require_kb(db, kb_id)
-    return [ItemOut(item_id=i.item_id, kind=i.kind, name=i.name, path=i.path, size=i.size, modified_at=i.modified_at,
-                    status=i.status, error=i.error, synced_at=i.synced_at, has_local_copy=i.has_local_copy,
-                    location=storage.join(kb.storage_base, i.path))
-            for i in service.items(db, kb_id)]
+    query = select(KbItem).where(KbItem.kb_id == kb_id, KbItem.kind == "FILE")
+    if item_status:
+        query = query.where(KbItem.status == item_status)
+    if pg.search:
+        query = query.where(search_any(pg, KbItem.path))
+    rows, total = page_query(db, query, pg, ITEM_SORT, "name", KbItem.path)
+    return Page[ItemOut](**page_of([ItemOut(
+        item_id=i.item_id, kind=i.kind, name=i.name, path=i.path, size=i.size, modified_at=i.modified_at, status=i.status,
+        error=i.error, synced_at=i.synced_at, has_local_copy=i.has_local_copy, location=storage.join(kb.storage_base, i.path))
+        for i in rows], total, pg))
 
 
 @router.get("/{kb_id}/items/{item_id}/file", response_class=StreamingResponse, responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
 @Can(P.KB_VIEW, at=KB)
 def item_file(kb_id: uuid.UUID, item_id: str, db: Db) -> StreamingResponse:
-    """A synced file to show inline, read from staging or from storage (DATAHUB_KNOWLEDGE_BASE_VIEW_FROM)."""
+    """A synced file to show inline, read from staging or from storage (PORTAL_KNOWLEDGE_BASE_VIEW_FROM)."""
     kb, _ = service.require_kb(db, kb_id)
     item = db.scalar(select(KbItem).where(KbItem.kb_id == kb_id, KbItem.item_id == item_id, KbItem.kind == "FILE"))
     if item is None or not item.has_local_copy:
@@ -278,16 +321,37 @@ def item_file(kb_id: uuid.UUID, item_id: str, db: Db) -> StreamingResponse:
     return StreamingResponse(chunks(), media_type=media, headers={"Content-Disposition": disposition})
 
 
-@router.get("/{kb_id}/runs", response_model=list[RunOut], responses={**DENIED, **MISSING})
+def _duration(r: RunOut) -> float:
+    return (r.finished_at - r.started_at).total_seconds() if r.finished_at else -1
+
+
+RUN_SORT = {"started": Col(lambda r: r.started_at, desc=True), "status": Col(lambda r: r.status),
+            "duration": Col(_duration, desc=True), "type": Col(lambda r: r.trigger), "by": Col(lambda r: r.started_by),
+            "scanned": Col(lambda r: r.added + r.modified + r.unmodified + r.deleted + r.failed + r.skipped + r.blocked, desc=True)}
+
+
+@router.get("/{kb_id}/runs", response_model=Page[RunOut], responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
 @Can(P.KB_VIEW, at=KB)
-def list_runs(kb_id: uuid.UUID, db: Db) -> list[RunOut]:
+def list_runs(kb_id: uuid.UUID, db: Db, pg: Paging, run_status: Annotated[str | None, Query(alias="status")] = None,
+              days: Annotated[int | None, Query(ge=1, le=3650, description="Started in the last N days")] = None) -> Page[RunOut]:
+    """A page of the sync history (newest first by default)."""
     service.require_kb(db, kb_id)
-    return [RunOut(**_run_out(db, r)) for r in service.runs(db, kb_id)]
+    query = select(KbSyncRun).where(KbSyncRun.kb_id == kb_id)
+    if run_status:
+        query = query.where(KbSyncRun.status == run_status)
+    if days:
+        query = query.where(KbSyncRun.started_at >= utcnow() - timedelta(days=days))
+    every = [RunOut(**_run_out(db, r)) for r in db.scalars(query.order_by(KbSyncRun.started_at.desc(), KbSyncRun.id.desc()))]
+    items, total = page_list(every, pg, RUN_SORT, "started")
+    return Page[RunOut](**page_of(items, total, pg))
 
 
-@router.get("/{kb_id}/runs/{run_id}", response_model=RunDetailOut, responses={**DENIED, **MISSING})
-@Can(P.KB_VIEW, at=KB)
-def get_run(kb_id: uuid.UUID, run_id: uuid.UUID, db: Db) -> RunDetailOut:
+RUN_ITEM_SORT = {"name": Col(lambda i: i.path.rsplit("/", 1)[-1]), "path": Col(lambda i: i.path.rsplit("/", 1)[0] if "/" in i.path else "/"),
+                 "status": Col(lambda i: i.status), "error": Col(lambda i: i.error), "size": Col(lambda i: i.size, desc=True)}
+
+
+def _run_items(db, kb_id: uuid.UUID, run_id: uuid.UUID) -> tuple[KbSyncRun, list[RunItemOut]]:
     r = db.get(KbSyncRun, run_id)
     if r is None or r.kb_id != kb_id:
         raise NotFound(f"No sync {run_id} for this knowledge base.")
@@ -301,7 +365,42 @@ def get_run(kb_id: uuid.UUID, run_id: uuid.UUID, db: Db) -> RunDetailOut:
                         status=i.status, error=i.error) for i in changed]
     items += [RunItemOut(item_id=i.item_id, path=i.path, location=storage.join(base, i.path), size=i.size,
                          status="UNMODIFIED", error=None) for i in unmodified]
-    return RunDetailOut(**_run_out(db, r), items=sorted(items, key=lambda i: i.path))
+    return r, sorted(items, key=lambda i: i.path)
+
+
+def _filter_run_items(items: list[RunItemOut], pg, item_status: str | None) -> list[RunItemOut]:
+    return [i for i in items if (not item_status or i.status == item_status) and (not pg.search or pg.search in i.path.lower())]
+
+
+@router.get("/{kb_id}/runs/{run_id}", response_model=RunDetailOut, responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
+@Can(P.KB_VIEW, at=KB)
+def get_run(kb_id: uuid.UUID, run_id: uuid.UUID, db: Db, pg: Paging,
+            item_status: Annotated[str | None, Query(alias="status")] = None) -> RunDetailOut:
+    """The sync, and a page of its report's files (?q= path, ?status=)."""
+    r, items = _run_items(db, kb_id, run_id)
+    page, total = page_list(_filter_run_items(items, pg, item_status), pg, RUN_ITEM_SORT, "name")
+    return RunDetailOut(**_run_out(db, r), **page_of(page, total, pg))
+
+
+@router.get("/{kb_id}/runs/{run_id}/items.csv", response_class=Response, responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
+@Can(P.KB_VIEW, at=KB)
+def run_items_csv(kb_id: uuid.UUID, run_id: uuid.UUID, db: Db, pg: Paging,
+                  item_status: Annotated[str | None, Query(alias="status")] = None) -> Response:
+    """Every file of the report matching ?q= and ?status=, in the chosen order, as CSV (page ignored)."""
+    r, items = _run_items(db, kb_id, run_id)
+    everything = replace(pg, page=1, page_size=max(1, len(items)))
+    rows, _ = page_list(_filter_run_items(items, everything, item_status), everything, RUN_ITEM_SORT, "name")
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\r\n")
+    w.writerow(["Name", "Path", "Location", "Status", "Error message", "Size (bytes)"])
+    for i in rows:
+        folder, _, name = i.path.rpartition("/")
+        w.writerow([name, folder or "/", i.location, i.status, i.error or "", "" if i.size is None else i.size])
+    stamp = r.started_at.strftime("%Y-%m-%d %H%M")
+    return Response(out.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": f"attachment; filename*=utf-8''{urllib.parse.quote(f'sync {stamp}.csv')}"})
 
 
 # --------------------------------------------------------------------------- approval evidence
@@ -313,6 +412,7 @@ def _approval_out(db, f) -> ApprovalFileOut:
 
 
 @router.get("/{kb_id}/approvals", response_model=list[ApprovalFileOut], responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
 @Can(P.KB_VIEW, at=KB)
 def list_approvals(kb_id: uuid.UUID, db: Db) -> list[ApprovalFileOut]:
     service.require_kb(db, kb_id)
@@ -320,6 +420,7 @@ def list_approvals(kb_id: uuid.UUID, db: Db) -> list[ApprovalFileOut]:
 
 
 @router.get("/{kb_id}/approvals/{file_id}/file", response_class=Response, responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
 @Can(P.KB_VIEW, at=KB)
 def approval_file(kb_id: uuid.UUID, file_id: uuid.UUID, db: Db) -> Response:
     service.require_kb(db, kb_id)
@@ -366,30 +467,54 @@ def _member_out(db, g) -> MemberOut:
     return MemberOut(id=g.id, role=g.role_code, granted_by=_lan(db, g.granted_by_id), granted_at=g.granted_at, **principal)
 
 
-@router.get("/{kb_id}/members", response_model=list[MemberOut], responses={**DENIED, **MISSING})
-@Can(P.KB_VIEW, at=KB)
-def list_members(kb_id: uuid.UUID, db: Db) -> list[MemberOut]:
-    _, node = service.require_kb(db, kb_id)
-    return [_member_out(db, g) for g in members.listed(db, node)]
+MEMBER_SORT = {"name": Col(lambda m: m.principal_name), "id": Col(lambda m: m.principal),
+               "type": Col(lambda m: m.principal_type), "role": Col(lambda m: m.role), "by": Col(lambda m: m.granted_by),
+               "at": Col(lambda m: m.granted_at, desc=True)}
 
 
-@router.get("/{kb_id}/members/candidates", response_model=list[CandidateOut], responses={**DENIED, **MISSING})
+TypeFilter = Annotated[Literal["USER", "GROUP"] | None, Query(description="Only users or only groups")]
+
+
+@router.get("/{kb_id}/members", response_model=MemberPageOut, responses={**DENIED, **MISSING})
 @Can(P.KB_CREATE, at=ROOT)
 @Can(P.KB_MANAGE, at=KB)
-def member_candidates(kb_id: uuid.UUID, db: Db, q: Annotated[str, Query(max_length=100)] = "") -> list[CandidateOut]:
+def list_members(kb_id: uuid.UUID, db: Db, pg: Paging, role: str | None = None, type: TypeFilter = None) -> MemberPageOut:
+    """A page of who it's shared with (owners only); ?q= name or LAN ID / group code, ?role=, ?type= USER or
+    GROUP. `owners` counts every owner (the last one can't be removed)."""
     _, node = service.require_kb(db, kb_id)
-    return [CandidateOut(type=t, id=i, name=n, detail=d) for t, i, n, d in members.candidates(db, node, q)]
+    every = [_member_out(db, g) for g in members.listed(db, node)]
+    shown = [m for m in every if (not role or m.role == role) and (type is None or m.principal_type == type)]
+    items, total = page_list(shown, pg, MEMBER_SORT, "name", lambda m, q: contains(q, m.principal_name, m.principal))
+    return MemberPageOut(**page_of(items, total, pg), owners=sum(1 for m in every if m.role == "OWNER"))
 
 
-@router.post("/{kb_id}/members", status_code=status.HTTP_201_CREATED, response_model=MemberOut,
+CANDIDATE_SORT = {"name": Col(lambda c: c.name), "id": Col(lambda c: c.id), "type": Col(lambda c: c.type),
+                  "detail": Col(lambda c: c.detail), "size": Col(lambda c: c.size, desc=True)}
+
+
+@router.get("/{kb_id}/members/candidates", response_model=Page[CandidateOut], responses={**DENIED, **MISSING})
+@Can(P.KB_CREATE, at=ROOT)
+@Can(P.KB_MANAGE, at=KB)
+def member_candidates(kb_id: uuid.UUID, db: Db, pg: Paging, type: TypeFilter = None) -> Page[CandidateOut]:
+    """A page of the users and groups it can be shared with (no access yet; ?q= name, LAN ID, group or department)."""
+    _, node = service.require_kb(db, kb_id)
+    every = [CandidateOut(type=t, id=i, name=n, detail=d, size=z) for t, i, n, d, z in members.candidates(db, node)
+             if type is None or t == type]
+    items, total = page_list(every, pg, CANDIDATE_SORT, "name", lambda c, q: contains(q, c.name, c.id, c.detail))
+    return Page[CandidateOut](**page_of(items, total, pg))
+
+
+@router.post("/{kb_id}/members", status_code=status.HTTP_201_CREATED, response_model=list[MemberOut],
              responses={**DENIED, **MISSING, 409: {"description": "Already has access"}})
 @Can(P.KB_CREATE, at=ROOT)
 @Can(P.KB_MANAGE, at=KB)
-def share_kb(kb_id: uuid.UUID, body: MemberIn, db: Db, p: CurrentUser) -> MemberOut:
+def share_kb(kb_id: uuid.UUID, body: MembersAddIn, db: Db, p: CurrentUser) -> list[MemberOut]:
+    """Share with users and groups, each with the same role: all of them, or none if one can't be added."""
     _, node = service.require_kb(db, kb_id)
-    g = members.share(db, users.actor(db, p.lan_id), node, members.resolve(db, body.lan_id, body.group), body.role)
-    db.commit()
-    return _member_out(db, g)
+    me = users.actor(db, p.lan_id)
+    added = [members.share(db, me, node, members.resolve(db, x.lan_id, x.group), body.role) for x in body.people]
+    db.commit()  # an error above rolls back the ones before it
+    return [_member_out(db, g) for g in added]
 
 
 @router.patch("/{kb_id}/members/{grant_id}", response_model=MemberOut,

@@ -237,3 +237,46 @@ export const ReportIcon = () => (
     <path d="M9 13l2 2 4-4" />
   </svg>
 );
+
+/** Spaces (navigation): stacked layers. */
+export const SpacesIcon = () => (
+  <svg {...base}>
+    <path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8z" />
+    <path d="M3.5 12l8.5 4.5 8.5-4.5" />
+    <path d="M3.5 16l8.5 4.5 8.5-4.5" />
+  </svg>
+);
+
+/** Approvals: a clipboard with a tick. */
+export const ApprovalsIcon = () => (
+  <svg {...base}>
+    <rect x="5" y="4.5" width="14" height="16" rx="2" />
+    <path d="M9 4.5V3.5h6v1" />
+    <path d="M9 12.5l2 2 4-4" />
+  </svg>
+);
+
+/** Send for approval: a paper plane. */
+export const SendIcon = () => (
+  <svg {...base}>
+    <path d="M21 3L10 14" />
+    <path d="M21 3l-6.5 18-4.5-7-7-4.5z" />
+  </svg>
+);
+
+/** Reject: a circle with a line through it. */
+export const BlockIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M6 6l12 12" />
+  </svg>
+);
+
+/** Restore an earlier version: an arrow turning back. */
+export const RestoreIcon = () => (
+  <svg {...base}>
+    <path d="M4 12a8 8 0 1 0 2.3-5.6" />
+    <path d="M4 4v4h4" />
+  </svg>
+);
+

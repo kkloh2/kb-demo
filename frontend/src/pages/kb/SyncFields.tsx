@@ -64,11 +64,11 @@ export function SyncFields({ value, onChange, timezone }: { value: SyncValue; on
               ))}
             </Select>
           </label>
-          <fieldset className="form-field day-picks">
+          <fieldset className="form-field picks">
             <legend>Days</legend>
-            <div className="day-picks__list">
+            <div className="picks__list">
               {DAYS.map((label, d) => (
-                <label key={label} className="day-pick">
+                <label key={label} className="pick">
                   <input ref={d === 0 ? first : undefined} type="checkbox" name="sync_days" checked={value.days.includes(d)}
                     onChange={() => toggleDay(d)} />
                   <span>{label}</span>

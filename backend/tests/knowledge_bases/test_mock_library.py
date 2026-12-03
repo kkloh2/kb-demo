@@ -73,14 +73,14 @@ def test_sync_copies_the_selection_and_follows_changes(client, login, mock_dir):
     (mock_dir / "Policies" / "Credit.pdf").write_bytes(b"credit, longer v2")
     (mock_dir / "Policies" / "Market.pdf").write_bytes(b"market")
     client.post(f"/api/knowledge-bases/{kb['id']}/sync", headers=admin)
-    items = {i["path"]: i["status"] for i in client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json()}
+    items = {i["path"]: i["status"] for i in client.get(f"/api/knowledge-bases/{kb['id']}/items?page_size=100", headers=admin).json()["items"]}
     assert (items["/Policies/Credit.pdf"], items["/Policies/Market.pdf"]) == ("MODIFIED", "ADDED")
 
     os.rename(mock_dir / "Policies" / "Market.pdf", mock_dir / "Policies" / "Market 2026.pdf")  # same file, new name
     (mock_dir / "Policies" / "Credit.pdf").unlink()
     run = client.post(f"/api/knowledge-bases/{kb['id']}/sync", headers=admin) and \
-        client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json()[0]
-    items = {i["path"]: i["status"] for i in client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json()}
+        client.get(f"/api/knowledge-bases/{kb['id']}/runs?page_size=100", headers=admin).json()["items"][0]
+    items = {i["path"]: i["status"] for i in client.get(f"/api/knowledge-bases/{kb['id']}/items?page_size=100", headers=admin).json()["items"]}
     assert items["/Policies/Market 2026.pdf"] == "MODIFIED" and "/Policies/Market.pdf" not in items
     assert "/Policies/Credit.pdf" not in items and run["deleted"] == 1  # gone from SharePoint, gone from kb_item
     assert _staged(kb["id"], "/Policies/Market 2026.pdf").read_bytes() == b"market"
@@ -94,5 +94,5 @@ def test_a_missing_mock_folder_fails_the_sync_cleanly(client, login, mock_dir):
         "scope": [{"item_id": top[1]["item_id"], "kind": "FILE", "mode": "INCLUDE", "path": "/Notes.txt"}]}).json()
     shutil.rmtree(mock_dir)
     client.post(f"/api/knowledge-bases/{kb['id']}/sync", headers=admin)
-    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json()[0]
+    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs?page_size=100", headers=admin).json()["items"][0]
     assert run["status"] == "FAILED" and "doesn't exist" in run["error"]

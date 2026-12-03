@@ -1,85 +1,96 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import {
-  ACCEPT,
-  checkMarkdown,
-  getCheck,
-  isCheckable,
-  isWaiting,
-  listChecks,
-  uploadChecks,
-  type Check,
-} from "../../api/docChecker";
-import { Alert, ErrorMessage, info, success, useErrors, when, type Message } from "../../components/common";
-import { FileDrop } from "../../components/FileDrop";
-import { FileIcon, SearchIcon, UploadIcon } from "../../components/Icons";
-import { Modal } from "../../components/Modal";
-import { Pager, usePagination } from "../../components/Pager";
-import { Select } from "../../components/Select";
+import { useCallback, useRef, useState, type DragEvent } from "react";
+import { ACCEPT, checkFile, isCheckable, type CheckDetail } from "../../api/docChecker";
+import { ApiError } from "../../api/http";
+import { Alert, success, type Message } from "../../components/common";
+import { AlertIcon, FileIcon, ReportIcon, UploadIcon } from "../../components/Icons";
 import { SortHeader, useSort } from "../../components/Sort";
 import type { ModulePageProps } from "../../layouts/AppShell";
 import { CheckSheet } from "./CheckSheet";
-import { ResultPill, resultLabel } from "./pills";
+import { ResultPill } from "./pills";
+import { docChecks, useDocChecks, type Row } from "./results";
 import "../../styles/doc-checker.css";
 
-const POLL_MS = 3000;
-const TYPES = ["pdf", "pptx", "pptm"];
-const RESULTS = ["Grade A", "Grade B", "Grade C", "Grade D", "Grade F", "Checking", "Couldn't check"];
+const typeOf = (name: string) => name.slice(name.lastIndexOf(".") + 1).toLowerCase();
 
-/** Document checker: upload PDF and PowerPoint files and see how AI-friendly they are. */
+/** What the report side sheet reads, from a result held in the page. */
+function detail(r: Row): CheckDetail {
+  const res = r.result;
+  return {
+    id: String(r.key), file_name: r.file_name, file_type: r.file_type, size: res?.size ?? null, status: r.status === "DONE" ? "DONE" : "FAILED",
+    score: res?.score ?? null, grade: res?.grade ?? null, units: res?.units ?? null, unit_name: res?.unit_name ?? null,
+    error: res?.error ?? r.error, created_at: new Date().toISOString(), finished_at: new Date().toISOString(),
+    report: res?.report ?? null, has_markdown: !!res?.markdown,
+  };
+}
+
+/**
+ * Document checker: drop or choose PDF and PowerPoint files on the page and see how AI-friendly they
+ * are. Each file is checked straight away, one after another; the results show below the drop zone
+ * until you sign out or reload (results.ts), and nothing is stored.
+ */
 export function DocCheckerPage({ token, onSessionEnded }: ModulePageProps) {
-  const [checks, setChecks] = useState<Check[] | null>(null);
-  const [query, setQuery] = useState("");
-  const [type, setType] = useState("");
-  const [result, setResult] = useState("");
-  const [adding, setAdding] = useState(false);
+  const { rows, checking } = useDocChecks(); // kept while you're signed in (results.ts)
+  const [over, setOver] = useState(false);
+  const [wrong, setWrong] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState<Message | null>(null);
-  const [batch, setBatch] = useState<string[]>([]); // the last upload, to say when it's all checked
-  const [open, setOpen] = useState<Check | null>(null);
-  const { error, fail } = useErrors(onSessionEnded);
+  const [open, setOpen] = useState<Row | null>(null);
 
-  const load = useCallback(() => listChecks(token).then(setChecks).catch(fail), [token, fail]);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const { sorted, sort, toggle } = useSort(rows, {
+    name: { value: (r) => r.file_name },
+    type: { value: (r) => r.file_type },
+    score: { value: (r) => r.result?.score ?? null, desc: true },
+    grade: { value: (r) => r.result?.grade ?? null },
+  }, { key: "name", dir: "asc" });
 
-  // While anything is still being checked, look again every few seconds.
-  const waiting = !!checks?.some(isWaiting);
-  useEffect(() => {
-    if (!waiting) return;
-    const id = window.setInterval(() => void load(), POLL_MS);
-    return () => window.clearInterval(id);
-  }, [waiting, load]);
+  function pick(list: FileList | null) {
+    const all = Array.from(list ?? []);
+    if (input.current) input.current.value = "";
+    if (!all.length || checking) return;
+    const bad = all.filter((f) => !isCheckable(f.name));
+    setWrong(bad.length
+      ? `${bad.map((f) => f.name).join(", ")}: only PDF and PowerPoint files (.pdf, .pptx, .pptm) can be checked.`
+      : null);
+    const ok = all.filter((f) => isCheckable(f.name));
+    if (ok.length) void checkAll(ok);
+  }
 
-  useEffect(() => {
-    if (!batch.length || !checks) return;
-    const mine = checks.filter((c) => batch.includes(c.id));
-    if (mine.length && !mine.some(isWaiting)) {
-      setNotice(success(`Checked ${mine.length} ${mine.length === 1 ? "file" : "files"}.`));
-      setBatch([]);
+  function drop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setOver(false);
+    pick(e.dataTransfer.files);
+  }
+
+  // Runs on even if you move to another page; signing out stops it.
+  async function checkAll(files: File[]) {
+    const gen = docChecks.generation();
+    docChecks.setChecking(true);
+    const added = docChecks.add(files.map((f) => ({
+      file_name: f.name, file_type: typeOf(f.name), status: "RUNNING" as const, result: null, error: null,
+    })));
+    setNotice(null);
+    for (const [i, f] of files.entries()) { // one at a time: each check runs on the server there and then
+      if (docChecks.generation() !== gen) return;
+      try {
+        const result = await checkFile(token, f);
+        if (docChecks.generation() !== gen) return;
+        docChecks.update(added[i].key, { status: result.status, result, file_name: result.file_name, file_type: result.file_type });
+      } catch (e) {
+        if (docChecks.generation() !== gen) return;
+        if (e instanceof ApiError && e.status === 401) {
+          docChecks.setChecking(false);
+          onSessionEnded(e.message);
+          return;
+        }
+        docChecks.update(added[i].key, { status: "FAILED", error: e instanceof Error ? e.message : "Couldn't check this file." });
+      }
     }
-  }, [checks, batch]);
+    docChecks.setChecking(false);
+    setNotice(success(`Checked ${files.length} ${files.length === 1 ? "file" : "files"}.`));
+  }
 
-  const filtered = useMemo(() => {
-    const qy = query.trim().toLowerCase();
-    return (checks ?? []).filter(
-      (c) => (!qy || c.file_name.toLowerCase().includes(qy)) && (!type || c.file_type === type) &&
-        (!result || resultLabel(c)[0] === result),
-    );
-  }, [checks, query, type, result]);
-  const { sorted, sort, toggle } = useSort(
-    filtered,
-    {
-      name: { value: (c) => c.file_name },
-      type: { value: (c) => c.file_type },
-      score: { value: (c) => c.score, desc: true },
-      grade: { value: (c) => resultLabel(c)[0] },
-      checked: { value: (c) => c.finished_at ?? c.created_at, desc: true },
-    },
-    { key: "checked", dir: "desc" },
-  );
-  const { rows, ...pager } = usePagination(sorted);
-  const current = open ? (checks ?? []).find((c) => c.id === open.id) ?? open : null;
   const close = useCallback(() => setOpen(null), []);
+  const current = open ? rows.find((r) => r.key === open.key) ?? null : null;
 
   return (
     <div className="page">
@@ -87,166 +98,84 @@ export function DocCheckerPage({ token, onSessionEnded }: ModulePageProps) {
         <h1 className="page__title">Document checker</h1>
       </div>
 
-      <section className="panel" aria-labelledby="checks-title">
-        <div className="panel__head">
-          <h2 id="checks-title" className="panel__title">
-            Checks{checks ? ` (${checks.length})` : ""}
-          </h2>
-          <button type="button" className="btn-primary" onClick={() => setAdding(true)}>
-            <UploadIcon />
-            Check files
-          </button>
-        </div>
-
+      <section className="panel" aria-label="Checks">
         <Alert tone={notice?.tone} onClose={() => setNotice(null)}>{notice?.text}</Alert>
 
-        <div className="toolbar">
-          <label className="search">
-            <SearchIcon />
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search files"
-              aria-label="Search files" />
-          </label>
-          <label className="filter">
-            <span className="visually-hidden">Grade</span>
-            <Select value={result} onChange={(e) => setResult(e.target.value)}>
-              <option value="">All grades</option>
-              {RESULTS.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <label className="filter">
-            <span className="visually-hidden">Type</span>
-            <Select value={type} onChange={(e) => setType(e.target.value)}>
-              <option value="">All types</option>
-              {TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t.toUpperCase()}
-                </option>
-              ))}
-            </Select>
-          </label>
+        <div className={`drop-zone${over ? " drop-zone--over" : ""}`}
+          onDragOver={(e) => { e.preventDefault(); setOver(!checking); }} onDragLeave={() => setOver(false)} onDrop={drop}>
+          <UploadIcon />
+          <span>{checking ? "Checking…" : "Drop PDF or PowerPoint files here"}</span>
+          <span className="upload-picks">
+            <button type="button" className="btn-secondary" disabled={checking} onClick={() => input.current?.click()}>
+              <UploadIcon />
+              Choose files
+            </button>
+          </span>
         </div>
+        <input ref={input} type="file" hidden multiple accept={ACCEPT} aria-label="Files to check"
+          onChange={(e) => pick(e.target.files)} />
+        {wrong && (
+          <span className="field-error" role="alert">
+            <AlertIcon />
+            {wrong}
+          </span>
+        )}
 
-        {error ? (
-          <ErrorMessage>{error}</ErrorMessage>
-        ) : checks === null ? (
-          <p className="admin-message">Loading checks…</p>
-        ) : checks.length === 0 ? (
-          <p className="admin-message">No checks yet.</p>
-        ) : filtered.length === 0 ? (
-          <p className="admin-message">Nothing matches.</p>
-        ) : (
-          <>
-            <table className="data-table">
-              <colgroup>
-                <col />
-                <col style={{ width: "110px" }} />
-                <col style={{ width: "110px" }} />
-                <col style={{ width: "160px" }} />
-                <col style={{ width: "200px" }} />
-              </colgroup>
-              <thead>
-                <tr>
-                  <SortHeader label="File" sortKey="name" sort={sort} onSort={toggle} />
-                  <SortHeader label="Type" sortKey="type" sort={sort} onSort={toggle} />
-                  <SortHeader label="Score" sortKey="score" sort={sort} onSort={toggle} />
-                  <SortHeader label="Grade" sortKey="grade" sort={sort} onSort={toggle} />
-                  <SortHeader label="Checked" sortKey="checked" sort={sort} onSort={toggle} />
+        {rows.length > 0 && (
+          <table className="data-table doc-check-results">
+            <colgroup>
+              <col />
+              <col style={{ width: "110px" }} />
+              <col style={{ width: "110px" }} />
+              <col style={{ width: "160px" }} />
+              <col style={{ width: "64px" }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <SortHeader label="File" sortKey="name" sort={sort} onSort={toggle} />
+                <SortHeader label="Type" sortKey="type" sort={sort} onSort={toggle} />
+                <SortHeader label="Score" sortKey="score" sort={sort} onSort={toggle} />
+                <SortHeader label="Grade" sortKey="grade" sort={sort} onSort={toggle} />
+                <th scope="col">
+                  <span className="visually-hidden">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((r) => (
+                <tr key={r.key} className={current?.key === r.key ? "row--selected" : undefined}>
+                  <td>
+                    <div className="item-name">
+                      <span className="item-name__icon">
+                        <FileIcon />
+                      </span>
+                      <span className="truncate">{r.file_name}</span>
+                    </div>
+                  </td>
+                  <td>{r.file_type.toUpperCase()}</td>
+                  <td className={r.result?.score == null ? "muted" : undefined}>{r.result?.score ?? "—"}</td>
+                  <td>
+                    <ResultPill check={{ status: r.status, grade: r.result?.grade ?? null }} />
+                  </td>
+                  <td className="row-actions">
+                    <button type="button" className="row-btn" aria-label={`Open the report for ${r.file_name}`}
+                      disabled={r.status === "RUNNING"} onClick={() => setOpen(r)}>
+                      <ReportIcon />
+                    </button>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {rows.map((c) => (
-                  <tr key={c.id} tabIndex={0} aria-label={`Open the report for ${c.file_name}`}
-                    className={`row--link${current?.id === c.id ? " row--selected" : ""}`}
-                    onClick={() => setOpen(c)} onKeyDown={(e) => e.key === "Enter" && setOpen(c)}>
-                    <td>
-                      <div className="item-name">
-                        <span className="item-name__icon">
-                          <FileIcon />
-                        </span>
-                        <span className="truncate">{c.file_name}</span>
-                      </div>
-                    </td>
-                    <td>{c.file_type.toUpperCase()}</td>
-                    <td className={c.score === null ? "muted" : undefined}>{c.score ?? "—"}</td>
-                    <td>
-                      <ResultPill check={c} />
-                    </td>
-                    <td className={c.finished_at ? undefined : "muted"}>{c.finished_at ? when(c.finished_at) : "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <Pager {...pager} />
-          </>
+              ))}
+            </tbody>
+          </table>
         )}
       </section>
 
-      <Modal open={adding} title="Check files" onClose={() => setAdding(false)}>
-        <UploadDialog
-          onCancel={() => setAdding(false)}
-          onUpload={async (files) => {
-            const made = await uploadChecks(token, files);
-            setAdding(false);
-            setBatch(made.map((c) => c.id));
-            setNotice(info(`Checking ${made.length} ${made.length === 1 ? "file" : "files"}…`));
-            await load();
-          }}
-        />
-      </Modal>
-
-      {current && (
-        <CheckSheet key={current.id} title={current.file_name} version={`${current.status}:${current.finished_at}`}
-          load={() => getCheck(token, current.id)} loadMarkdown={() => checkMarkdown(token, current.id)}
+      {current && current.status !== "RUNNING" && (
+        <CheckSheet key={current.key} title={current.file_name} version={current.status}
+          load={() => Promise.resolve(detail(current))}
+          loadMarkdown={() => Promise.resolve(new Blob([current.result?.markdown ?? ""], { type: "text/markdown" }))}
           onClose={close} onSessionEnded={onSessionEnded} />
       )}
     </div>
-  );
-}
-
-/** Pick or drop files; each must be a PDF or PowerPoint file. */
-function UploadDialog({ onCancel, onUpload }: { onCancel: () => void; onUpload: (files: File[]) => Promise<void> }) {
-  const [files, setFiles] = useState<File[]>([]);
-  const [fieldError, setFieldError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!files.length) {
-      setFieldError("Choose at least one file.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await onUpload(files);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't upload the files.");
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form noValidate onSubmit={submit}>
-      <div className="modal__body">
-        <Alert>{error}</Alert>
-        <FileDrop files={files} onChange={(f) => { setFiles(f); setFieldError(null); }} accept={ACCEPT} allowed={isCheckable}
-          label="Files to check" error={fieldError}
-          wrongMessage={(names) => `${names.join(", ")}: only PDF and PowerPoint files (.pdf, .pptx, .pptm) can be checked.`} />
-      </div>
-      <div className="modal__footer">
-        <button type="button" className="btn-secondary" onClick={onCancel}>
-          Cancel
-        </button>
-        <button type="submit" className="btn-primary" disabled={busy || files.length === 0}>
-          <UploadIcon />
-          {busy ? "Uploading…" : files.length > 1 ? `Check ${files.length} files` : "Check file"}
-        </button>
-      </div>
-    </form>
   );
 }

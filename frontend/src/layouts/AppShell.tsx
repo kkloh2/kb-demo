@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { myAccess, type Module, type MyAccess } from "../api/access";
 import type { User } from "../api/auth";
 import { ApiError } from "../api/http";
-import { BookIcon, DocCheckIcon, ModuleIcon, SettingsIcon } from "../components/Icons";
+import { ApprovalsIcon, BookIcon, DocCheckIcon, ModuleIcon, SettingsIcon, SpacesIcon } from "../components/Icons";
 import { Sidebar, type NavItem } from "../components/Sidebar";
 import { AdminPage } from "../pages/AdminPage";
+import { ApprovalsPage } from "../pages/approvals/ApprovalsPage";
 import { DocCheckerPage } from "../pages/doc-checker/DocCheckerPage";
+import { SpacesPage } from "../pages/spaces/SpacesPage";
 import { KnowledgeBasesPage } from "../pages/kb/KnowledgeBasesPage";
 import { NoAccessPage } from "../pages/NoAccessPage";
 import "../styles/shell.css";
@@ -13,7 +15,13 @@ import "../styles/shell.css";
 const COLLAPSED_KEY = "dh.sidebarCollapsed";
 
 /** Icons the server may name for a module (source_system.icon). */
-const ICONS: Record<string, ReactNode> = { settings: <SettingsIcon />, book: <BookIcon />, "doc-check": <DocCheckIcon /> };
+const ICONS: Record<string, ReactNode> = {
+  settings: <SettingsIcon />,
+  book: <BookIcon />,
+  "doc-check": <DocCheckIcon />,
+  spaces: <SpacesIcon />,
+  approvals: <ApprovalsIcon />,
+};
 
 export interface ModulePageProps {
   token: string;
@@ -23,6 +31,10 @@ export interface ModulePageProps {
   /** Reload the caller's access, e.g. after an administrator changed their own grants. */
   onAccessChanged: () => void;
   onSessionEnded: (message: string) => void;
+  /** Go to another module and open one of its items there (e.g. a space's knowledge base). */
+  onOpenItem: (moduleCode: string, itemId: string) => void;
+  /** The item another module asked this one to open, if any. */
+  openItemId?: string;
 }
 
 /** The page for each module code. A new module adds its page here. */
@@ -30,6 +42,8 @@ const PAGES: Record<string, (p: ModulePageProps) => ReactNode> = {
   ADMINISTRATION: (p) => <AdminPage {...p} />,
   KNOWLEDGE_BASES: (p) => <KnowledgeBasesPage {...p} />,
   DOC_CHECKER: (p) => <DocCheckerPage {...p} />,
+  SPACES: (p) => <SpacesPage {...p} />,
+  APPROVALS: (p) => <ApprovalsPage {...p} />,
 };
 
 function readCollapsed(): boolean {
@@ -53,6 +67,7 @@ export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
   const [access, setAccess] = useState<MyAccess | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
+  const [opening, setOpening] = useState<{ code: string; id: string; n: number } | null>(null);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const sessionEnded = useRef(onSessionEnded); // a new function each render mustn't reload access
   sessionEnded.current = onSessionEnded;
@@ -102,13 +117,19 @@ export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
   } else if (access && module) {
     const render = PAGES[module.code];
     page = render ? (
-      render({ token, user, access, module, onAccessChanged: load, onSessionEnded })
+      <Fragment key={`${module.code}:${opening?.n ?? 0}`}>
+        {render({
+          token, user, access, module, onAccessChanged: load, onSessionEnded,
+          onOpenItem: (code, id) => { setOpening((o) => ({ code, id, n: (o?.n ?? 0) + 1 })); setActive(code); },
+          openItemId: opening?.code === module.code ? opening.id : undefined,
+        })}
+      </Fragment>
     ) : (
       <div className="page">
         <div className="page-head">
           <h1 className="page__title">{module.name}</h1>
         </div>
-        <p className="page__lede">This module isn't available in Data Hub's web app yet.</p>
+        <p className="page__lede">This module isn't available in Enterprise Data & Knowledge Portal's web app yet.</p>
       </div>
     );
   }
@@ -121,7 +142,7 @@ export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
         active={active}
         collapsed={collapsed}
         onToggle={toggle}
-        onNavigate={setActive}
+        onNavigate={(code) => { setOpening(null); setActive(code); }}
         onSignOut={onSignOut}
       />
       <main className="shell__main">{page}</main>

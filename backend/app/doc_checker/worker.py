@@ -1,6 +1,6 @@
-"""The background worker: a few threads (DATAHUB_DOC_CHECKER_WORKERS) that take waiting checks
+"""The background worker: a few threads (PORTAL_DOC_CHECKER_WORKERS) that take waiting checks
 one at a time and run them. Woken at once when a check is queued; otherwise they look again every
-10 seconds. Started and stopped with the app (app.main) when DATAHUB_DOC_CHECKER_WORKER is on."""
+10 seconds. Started and stopped with the app (app.main) when PORTAL_DOC_CHECKER_WORKER is on."""
 
 import logging
 import threading

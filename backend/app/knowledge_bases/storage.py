@@ -6,12 +6,12 @@
                    Consumers read <storage_base>/<path in the library>.
 
 Getting files from staging to storage is a separate, downstream step ("copy to storage",
-app/knowledge_bases/copy.py): DATAHUB_KNOWLEDGE_BASE_COPY_MODE=manual (an external job or an operator
-runs it) or after_sync (Data Hub runs it after each successful sync). Every storage target is a
+app/knowledge_bases/copy.py): PORTAL_KNOWLEDGE_BASE_COPY_MODE=manual (an external job or an operator
+runs it) or after_sync (Enterprise Data & Knowledge Portal runs it after each successful sync). Every storage target is a
 placeholder for now, local included: it checks its path and answers "not available yet".
 
-Both paths must sit under an allowed root (DATAHUB_KNOWLEDGE_BASE_STAGING_ROOTS and
-DATAHUB_KNOWLEDGE_BASE_STORAGE_ROOTS; the first root of each is the default for new knowledge
+Both paths must sit under an allowed root (PORTAL_KNOWLEDGE_BASE_STAGING_ROOTS and
+PORTAL_KNOWLEDGE_BASE_STORAGE_ROOTS; the first root of each is the default for new knowledge
 bases, as <root>/<knowledge base id>), and no two knowledge bases may share or nest a path.
 
 To build a real target: implement mirror_from() and open() in its class below and add its client
@@ -188,7 +188,7 @@ class LocalTarget(StorageTarget):
 
 class S3Target(StorageTarget):
     """s3://bucket/prefix (or an S3-compatible store, settings.s3_endpoint_url / s3_region).
-    To build: boto3; credentials from the usual AWS chain, never from Data Hub settings.
+    To build: boto3; credentials from the usual AWS chain, never from Enterprise Data & Knowledge Portal settings.
     mirror_from = upload new/changed objects (compare size + ETag/mtime), delete gone keys;
     open = get_object()["Body"]."""
 

@@ -20,12 +20,15 @@ from enum import StrEnum
 ROOT = "ROOT"
 USER_ROLE = "USER"
 EVERYONE = "EVERYONE"  # the built-in group every active user belongs to
+ADMINS = "ADMIN"  # the built-in Admin group: its members hold each system's admin_permissions at its root
 
 
 class SystemCode(StrEnum):
     ADMINISTRATION = "ADMINISTRATION"
     KNOWLEDGE_BASES = "KNOWLEDGE_BASES"
     DOC_CHECKER = "DOC_CHECKER"
+    SPACES = "SPACES"
+    APPROVALS = "APPROVALS"
 
 
 class P(StrEnum):
@@ -36,6 +39,7 @@ class P(StrEnum):
     GROUPS_MANAGE = "groups.manage"
     SYSTEMS_MANAGE = "systems.manage"
     AUDIT_VIEW = "audit.view"
+    WORKFLOWS_MANAGE = "workflows.manage"
 
     KB_USE = "knowledge_bases.use"
     KB_CREATE = "knowledge_bases.create"
@@ -43,6 +47,17 @@ class P(StrEnum):
     KB_MANAGE = "knowledge_bases.manage"
 
     DOC_CHECK_USE = "doc_checker.use"
+
+    APPROVALS_USE = "approvals.use"
+
+    SPACES_USE = "spaces.use"
+    SPACE_CREATE = "spaces.create"
+    SPACE_VIEW = "spaces.view"
+    SPACE_MANAGE = "spaces.manage"
+    DOC_UPLOAD = "spaces.document.upload"
+    DOC_VIEW_ALL = "spaces.document.view_all"
+    DOC_VIEW_SUBMITTED = "spaces.document.view_submitted"
+    DOC_APPROVE = "spaces.document.approve"
 
 
 @dataclass(frozen=True)
@@ -64,9 +79,9 @@ class SystemDef:
     roles: dict[str, tuple[RoleDef, ...]]  # node type -> roles given there
     in_nav: bool = True
     root_name: str = field(default="")  # defaults to the system's name
-    # A ROOT role given at start-up to settings.bootstrap_admins when nobody active holds it, so a
-    # new system can be used straight away (e.g. ADMIN of Administration, ADMIN of Knowledge bases).
-    bootstrap_role: str | None = None
+    # What members of the built-in Admin group hold at the system's root (there's no ADMIN role to
+    # grant: being an administrator is being in that group). E.g. Spaces: open it, create spaces.
+    admin_permissions: tuple[str, ...] = ()
     # A ROOT role the EVERYONE group always holds (given again at start-up if removed), for a system
     # every signed-in user may use (e.g. USER of Document checker).
     everyone_role: str | None = None
@@ -85,18 +100,11 @@ SYSTEMS: list[SystemDef] = [
             P.GROUPS_MANAGE: "Manage user groups",
             P.SYSTEMS_MANAGE: "Manage who has access to each system",
             P.AUDIT_VIEW: "View the audit trail",
+            P.WORKFLOWS_MANAGE: "Create and publish approval workflows",
         },
-        roles={
-            ROOT: (
-                RoleDef(
-                    "ADMIN",
-                    "Administrator",
-                    "Runs Data Hub: users, groups, access to every system, and the audit trail.",
-                    (P.ADMINISTRATION_USE, P.USERS_MANAGE, P.GROUPS_MANAGE, P.SYSTEMS_MANAGE, P.AUDIT_VIEW),
-                ),
-            ),
-        },
-        bootstrap_role="ADMIN",
+        roles={},  # only the Admin group's members use it
+        admin_permissions=(P.ADMINISTRATION_USE, P.USERS_MANAGE, P.GROUPS_MANAGE, P.SYSTEMS_MANAGE, P.AUDIT_VIEW,
+                           P.WORKFLOWS_MANAGE),
     ),
     SystemDef(
         code=SystemCode.KNOWLEDGE_BASES,
@@ -113,8 +121,6 @@ SYSTEMS: list[SystemDef] = [
         roles={
             ROOT: (
                 RoleDef("USER", "User", "Can open Knowledge bases and see the ones shared with them.", (P.KB_USE,)),
-                RoleDef("ADMIN", "Administrator", "Creates knowledge bases from SharePoint libraries.",
-                        (P.KB_USE, P.KB_CREATE)),
             ),
             "KNOWLEDGE_BASE": (
                 RoleDef("OWNER", "Owner", "Changes, syncs and deletes the knowledge base. Its creator is one.",
@@ -122,7 +128,41 @@ SYSTEMS: list[SystemDef] = [
                 RoleDef("VIEWER", "Viewer", "Sees the knowledge base's items and sync history.", (P.KB_VIEW,)),
             ),
         },
-        bootstrap_role="ADMIN",
+        admin_permissions=(P.KB_USE, P.KB_CREATE),  # and so, like Spaces' admins, see and manage every one
+        everyone_role="USER",  # everyone sees the module; each knowledge base is still shared by its owners
+    ),
+    SystemDef(
+        code=SystemCode.SPACES,
+        name="Spaces",
+        icon="spaces",
+        nav_order=10,
+        levels={ROOT: None, "SPACE": ROOT},
+        permissions={
+            P.SPACES_USE: "Open Spaces",
+            P.SPACE_CREATE: "Create spaces",
+            P.SPACE_VIEW: "Open a space and see its published documents",
+            P.SPACE_MANAGE: "Change a space's details, metadata fields and sharing; delete it",
+            P.DOC_UPLOAD: "Upload documents, edit their metadata and submit them for approval",
+            P.DOC_VIEW_ALL: "See documents in every status, drafts included",
+            P.DOC_VIEW_SUBMITTED: "See submitted documents (pending, changes requested, approved, rejected)",
+            P.DOC_APPROVE: "Approve, reject or request changes to submitted documents",
+        },
+        roles={
+            ROOT: (
+                RoleDef("USER", "User", "Can open Spaces and see the ones shared with them.", (P.SPACES_USE,)),
+            ),
+            "SPACE": (
+                RoleDef("OWNER", "Owner", "Changes the space, its metadata fields and who it's shared with; deletes it. "
+                        "Its creator is one.", (P.SPACE_VIEW, P.SPACE_MANAGE)),
+                RoleDef("MAKER", "Maker", "Uploads documents, edits their metadata and submits them for approval.",
+                        (P.SPACE_VIEW, P.DOC_UPLOAD, P.DOC_VIEW_ALL)),
+                RoleDef("CHECKER", "Checker", "Approves, rejects or requests changes to what makers submit.",
+                        (P.SPACE_VIEW, P.DOC_VIEW_SUBMITTED, P.DOC_APPROVE)),
+                RoleDef("VIEWER", "Viewer", "Sees the space's published documents.", (P.SPACE_VIEW,)),
+            ),
+        },
+        admin_permissions=(P.SPACES_USE, P.SPACE_CREATE),  # and so see, change and share every space
+        everyone_role="USER",  # everyone sees the module; each space is still shared by its owners
     ),
     SystemDef(
         code=SystemCode.DOC_CHECKER,
@@ -138,10 +178,31 @@ SYSTEMS: list[SystemDef] = [
         },
         everyone_role="USER",
     ),
+    SystemDef(
+        code=SystemCode.APPROVALS,
+        name="Approvals",
+        icon="approvals",
+        nav_order=25,  # after Knowledge bases, before Document checker
+        levels={ROOT: None},
+        permissions={P.APPROVALS_USE: "Open Approvals: decide what is waiting for you"},
+        roles={
+            ROOT: (
+                RoleDef("USER", "User", "Decides what is waiting for them. Shown only to people who can decide "
+                        "something (e.g. checkers of a space).", (P.APPROVALS_USE,)),
+            ),
+        },
+        everyone_role="USER",
+    ),
 ]
 
 ADMIN_SYSTEM = SystemCode.ADMINISTRATION
-ADMIN_ROLE = "ADMIN"
+RETIRED_ROLE = "ADMIN"  # the ROOT role administrators held before the Admin group (grants removed at start-up)
+
+
+def admin_permissions(system_code: str) -> frozenset[str]:
+    """What the Admin group's members hold at this system's root."""
+    s = system(system_code)
+    return frozenset(s.admin_permissions) if s else frozenset()
 
 
 def systems() -> list[SystemDef]:
@@ -193,6 +254,9 @@ def validate() -> None:
                 unknown = set(r.permissions) - set(s.permissions)
                 if unknown:
                     raise ValueError(f"{s.code}/{r.code}: permissions of another system {sorted(unknown)}")
+        unknown = set(s.admin_permissions) - set(s.permissions)
+        if unknown:
+            raise ValueError(f"{s.code}: admin permissions of another system {sorted(unknown)}")
         if len(s.levels) > 1:  # has content below the root: needs the USER role for auto grants
             user = [r for r in s.roles.get(ROOT, ()) if r.code == USER_ROLE]
             if not user or use_permission(s.code) not in user[0].permissions:

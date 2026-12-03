@@ -10,8 +10,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       // 127.0.0.1, not localhost: Node resolves localhost to ::1 but uvicorn binds IPv4.
-      // DATAHUB_API_TARGET points a second dev server at another backend (e.g. a test one).
-      "/api": process.env.DATAHUB_API_TARGET ?? "http://127.0.0.1:8000",
+      // PORTAL_API_TARGET points a second dev server at another backend (e.g. a test one).
+      "/api": process.env.PORTAL_API_TARGET ?? "http://127.0.0.1:8000",
     },
   },
 });

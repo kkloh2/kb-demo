@@ -62,7 +62,7 @@ class KnowledgeBase(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
     node_id: Mapped[int] = mapped_column(ForeignKey("hierarchy_node.id"), unique=True)
-    description: Mapped[str] = mapped_column(String(500), default="")  # DESCRIPTION_MAX in schemas.py
+    description: Mapped[str] = mapped_column(String(500), default="")  # TEXT_MAX (app/core/limits.py)
     library_url: Mapped[str] = mapped_column(String(2048))
     site_name: Mapped[str] = mapped_column(String(256), default="")
     library_name: Mapped[str] = mapped_column(String(256), default="")

@@ -36,13 +36,18 @@
   height: 28px;
 }
 
+/* The product name is long: it wraps onto two lines. Its width is fixed (the room it has in the
+   open panel: 248 − padding 40 − logo 28 − gaps 24 − collapse button 32) so it doesn't re-wrap
+   while the panel's width animates; the brand row clips it instead. */
 .sidebar__product {
+  flex: none;
+  width: 124px;
   overflow: hidden;
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   font-weight: 700;
+  line-height: 1.25;
   letter-spacing: -0.01em;
   color: var(--text-primary);
-  white-space: nowrap;
 }
 
 .sidebar__collapse {

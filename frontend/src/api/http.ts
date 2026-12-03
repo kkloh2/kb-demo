@@ -22,7 +22,7 @@ export async function api<T>(token: string, path: string, init: RequestInit = {}
       },
     });
   } catch {
-    throw new ApiError(0, "Can't reach Data Hub. Check your connection and try again.");
+    throw new ApiError(0, "Can't reach Enterprise Data & Knowledge Portal. Check your connection and try again.");
   }
   if (!res.ok) {
     const detail = await res
@@ -40,7 +40,7 @@ export async function apiBlob(token: string, path: string): Promise<Blob> {
   try {
     res = await fetch(`${API_BASE}${path}`, { headers: { Authorization: `Bearer ${token}` } });
   } catch {
-    throw new ApiError(0, "Can't reach Data Hub. Check your connection and try again.");
+    throw new ApiError(0, "Can't reach Enterprise Data & Knowledge Portal. Check your connection and try again.");
   }
   if (!res.ok) {
     const detail = await res.json().then((d) => (typeof d.detail === "string" ? d.detail : null)).catch(() => null);

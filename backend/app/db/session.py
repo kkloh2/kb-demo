@@ -55,11 +55,14 @@ Db = Annotated[Session, Depends(get_db)]
 
 def register_models() -> None:
     """Import every feature's models so Base.metadata knows their tables."""
+    import app.approvals.models  # noqa: F401
     import app.audit.models  # noqa: F401
     import app.auth.models  # noqa: F401
     import app.doc_checker.models  # noqa: F401
     import app.knowledge_bases.models  # noqa: F401
+    import app.spaces.models  # noqa: F401
     import app.users.models  # noqa: F401
+    import app.workflows.models  # noqa: F401
 
 
 def _reference_data(db: Session) -> None:

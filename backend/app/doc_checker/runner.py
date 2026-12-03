@@ -3,7 +3,7 @@
     python -I checker.py <file> --json --export-md <tmp dir> --no-color [--max-pages N]
 
 A separate process because the files are untrusted: a PDF that makes a parser loop or eat memory
-is stopped after DATAHUB_DOC_CHECKER_TIMEOUT_SECONDS and can't take the server down with it.
+is stopped after PORTAL_DOC_CHECKER_TIMEOUT_SECONDS and can't take the server down with it.
 """
 
 import json

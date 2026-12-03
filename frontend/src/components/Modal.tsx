@@ -27,6 +27,8 @@ export function Modal({ open, title, onClose, children, size = "default" }: Prop
       className={size === "large" ? "modal modal--large" : "modal"}
       aria-labelledby="modal-title"
       onCancel={(e) => {
+        // Only Escape on the dialog itself: a file input's cancel (its picker closed unused) bubbles up here too.
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onClose();
       }}

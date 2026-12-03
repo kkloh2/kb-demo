@@ -119,6 +119,12 @@ body {
   margin: 0;
 }
 
+/* 4. Disabled: one dimming for every kind, so a greyed secondary next to a greyed primary match. */
+:is(.btn-primary, .btn-secondary, .btn-danger):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 :is(.btn-primary, .btn-secondary, .btn-danger):has(> svg:first-child) {
   padding-left: var(--sp-3);
 }
@@ -194,7 +200,19 @@ body {
       .person__id; status pills and badges keep their own style.
    5. Row actions are always shown in the same place. An action the viewer can't take on that
       row (e.g. deactivating yourself) is shown disabled, not hidden (no tooltip, see TOOLTIPS).
+   6. Resizable columns: drag the divider between two headers (components/ColumnResize.ts, on for
+      every .data-table). The left column grows as the right one shrinks; double-click shares them
+      evenly. Headers are short labels: when one is cut off, people widen the column.
    ===================================================================================== */
+th.th--resize-edge,
+body.is-resizing-column,
+body.is-resizing-column * {
+  cursor: col-resize !important;
+}
+
+body.is-resizing-column {
+  user-select: none;
+}
 .table-th {
   display: flex;
   align-items: center;
@@ -323,6 +341,11 @@ a:focus-visible {
   margin-bottom: var(--sp-4);
 }
 
+/* A panel without a title (e.g. the Spaces list): its main command sits at the right end of the toolbar. */
+.toolbar__action {
+  margin-left: auto;
+}
+
 .search {
   display: flex;
   align-items: center;
@@ -368,6 +391,12 @@ a:focus-visible {
   box-shadow: none;
 }
 
+/* The box shows the focus ring (.search:focus-within); the input inside never draws its own. */
+.form-field .search input:focus {
+  border: 0;
+  box-shadow: none;
+}
+
 .search input::placeholder {
   color: var(--text-muted);
 }
@@ -390,7 +419,10 @@ a:focus-visible {
       form. Form actions go in .panel__footer at the bottom, right-aligned. Panels stacked in
       one tab are separated by a 24px gap, never touching.
    4. Module list pages read the same: page title = the module ("Knowledge bases",
-      "Administration"); panel title = what you do there ("Manage knowledge bases").
+      "Administration"). A panel that is the only one on its page or tab has no title when it
+      would only repeat the page or tab name ("Manage users" under the Users tab, "Manage
+      spaces" under Spaces): it starts with its .toolbar, and its main command goes at the
+      toolbar's right end (.toolbar__action). Panels stacked in one tab keep their titles.
    5. Pages show settings and metadata read-only, as the standard table Setting | Value (a
       fixed list in a fixed order, so no sort buttons), as the repository metadata on
       document-views. Each editable row has an Edit .row-btn that opens a pop-up for that one
@@ -430,7 +462,7 @@ a:focus-visible {
    DROPDOWNS — every dropdown, everywhere. New UI must follow it.
 
    1. Always <Select> (components/Select.tsx). It looks like a text field with ChevronIcon (down)
-      12px from the right, and opens Data Hub's own list — never the operating system's menu,
+      12px from the right, and opens Enterprise Data & Knowledge Portal's own list — never the operating system's menu,
       never a bare <select>, never a one-off menu for picking one value.
    2. The field: 40px tall, 1px strong border, the shared radius, 14px text, 12px padding on the
       left and room for the chevron; red border and focus ring when focused or open. In a form

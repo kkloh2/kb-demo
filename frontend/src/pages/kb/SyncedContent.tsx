@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { isWaiting, kbChecks, kbItemCheck, kbItemMarkdown, type KbCheck } from "../../api/docChecker";
 import { bytes, itemFile, listItems, type Item, type ItemStatus, type KbDetail as Kb } from "../../api/knowledgeBases";
 import { ErrorMessage, useErrors } from "../../components/common";
 import { timeAgo } from "../../lib/time";
 import { EyeIcon, FileIcon, ReportIcon, SearchIcon } from "../../components/Icons";
-import { Pager, usePagination } from "../../components/Pager";
+import { Pager } from "../../components/Pager";
+import { useServerList } from "../../components/ServerList";
 import { Select } from "../../components/Select";
-import { SortHeader, useSort } from "../../components/Sort";
+import { SortHeader } from "../../components/Sort";
 import { CheckSheet } from "../doc-checker/CheckSheet";
 import { FileViewer, VIEWABLE } from "./FileViewer";
 import { ItemStatusPill, itemLabel } from "./pills";
@@ -17,7 +18,7 @@ const STATUSES: ItemStatus[] = ["ADDED", "MODIFIED", "UNMODIFIED", "FAILED", "SK
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
 function viewBlock(i: Item): string | null {
-  if (!i.has_local_copy) return "No synced copy in Data Hub";
+  if (!i.has_local_copy) return "No synced copy in Enterprise Data & Knowledge Portal";
   if (!VIEWABLE.test(i.name)) return "Only PDFs, images and text files can be viewed";
   return null;
 }
@@ -28,19 +29,27 @@ const CHECK_POLL_MS = 5000;
 /** The document checker's result can be opened once it has one (a score, or why it couldn't check). */
 const reportReady = (c: KbCheck | undefined) => !!c && !isWaiting(c);
 
+// "updated": when the portal's copy or status last changed.
+const ITEM_COLUMNS = { name: {}, path: {}, status: {}, size: { desc: true }, updated: { desc: true } };
+
 /** Synced content: every file in the knowledge base, flattened, with a side viewer and each
  *  PDF or PowerPoint file's document check (scored in the background after each sync). */
-export function SyncedContentTab({ token, kb, onSessionEnded }: { token: string; kb: Kb; onSessionEnded: (m: string) => void }) {
-  const [items, setItems] = useState<Item[] | null>(null);
-  const [query, setQuery] = useState("");
+export function SyncedContentTab({ token, kb, title = "Synced files", onSessionEnded }: {
+  token: string;
+  kb: Kb;
+  title?: string; // e.g. the knowledge base's name, when shown inside a space
+  onSessionEnded: (m: string) => void;
+}) {
   const [status, setStatus] = useState("");
   const [viewing, setViewing] = useState<{ item: Item; show: "file" | "report" } | null>(null);
   const [checks, setChecks] = useState<Map<string, KbCheck>>(new Map());
   const { error, fail } = useErrors(onSessionEnded);
 
-  useEffect(() => {
-    listItems(token, kb.id).then(setItems).catch(fail);
-  }, [token, kb.id, kb.last_sync_at, kb.running, fail]);
+  // Paged, searched (path), filtered and sorted on the server; loaded again as syncs start and end.
+  const list = useServerList((p) => listItems(token, kb.id, p, status), ITEM_COLUMNS, { key: "name", dir: "asc" }, fail,
+    { status, synced: kb.last_sync_at, running: kb.running });
+  const { rows, sort, toggle, pager } = list;
+  const items = list.data ? rows : null;
 
   const loadChecks = useCallback(
     () => kbChecks(token, kb.id).then((all) => setChecks(new Map(all.map((c) => [c.item_id, c])))).catch(fail),
@@ -56,31 +65,10 @@ export function SyncedContentTab({ token, kb, onSessionEnded }: { token: string;
     return () => window.clearInterval(id);
   }, [checking, loadChecks]);
 
-  const filtered = useMemo(() => {
-    const qy = query.trim().toLowerCase();
-    return (items ?? []).filter((i) => (!qy || i.path.toLowerCase().includes(qy)) && (!status || i.status === status));
-  }, [items, query, status]);
-  const { sorted, sort, toggle } = useSort(
-    filtered,
-    {
-      name: { value: (i) => i.name },
-      path: { value: (i) => folderOf(i.path) },
-      status: { value: (i) => itemLabel(i.status) },
-      size: { value: (i) => i.size, desc: true },
-      updated: { value: (i) => i.synced_at, desc: true }, // when Data Hub's copy or status last changed
-    },
-    { key: "name", dir: "asc" },
-  );
-  const { rows, ...pager } = usePagination(sorted);
   const close = useCallback(() => setViewing(null), []);
 
   return (
-    <section className="panel" aria-labelledby="kb-synced-title">
-      <div className="panel__head">
-        <h2 id="kb-synced-title" className="panel__title">
-          Synced files{items ? ` (${items.length})` : ""}
-        </h2>
-      </div>
+    <section className="panel" aria-label={title}>
       {error ? (
         <ErrorMessage>{error}</ErrorMessage>
       ) : items === null ? (
@@ -90,7 +78,7 @@ export function SyncedContentTab({ token, kb, onSessionEnded }: { token: string;
           <div className="toolbar">
             <label className="search">
               <SearchIcon />
-              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or path"
+              <input type="search" value={list.query} onChange={(e) => list.setQuery(e.target.value)} placeholder="Search by name or path"
                 aria-label="Search by name or path" />
             </label>
             <label className="filter">
@@ -105,8 +93,8 @@ export function SyncedContentTab({ token, kb, onSessionEnded }: { token: string;
               </Select>
             </label>
           </div>
-          {filtered.length === 0 ? (
-            <p className="admin-message">{items.length ? "Nothing matches." : "No files synced yet."}</p>
+          {list.total === 0 ? (
+            <p className="admin-message">{list.searching || status ? "Nothing matches." : "No files synced yet."}</p>
           ) : (
             <>
               <table className="data-table">

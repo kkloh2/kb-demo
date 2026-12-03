@@ -1,13 +1,36 @@
-/* Login page — web. A single centred sign-in card. */
+/* Login page — web. A single centred sign-in card on the OCBC red background with a faint
+   knowledge-network pattern (from the Ontology demo's sign-in page). */
 
 .login {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
+  overflow: hidden;
   padding: var(--sp-10) var(--sp-6);
-  background: var(--bg-page);
+  background:
+    radial-gradient(1200px 600px at 10% 0%, #e8323d 0%, transparent 60%),
+    linear-gradient(150deg, #b30d18 0%, #8a0a12 55%, #5a060c 100%);
+}
+
+.login__network {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.28;
+  pointer-events: none;
+}
+
+.login__network line {
+  stroke: #ffd5d8;
+  stroke-width: 0.6;
+}
+
+.login__network circle {
+  fill: #fff;
 }
 
 .card {
@@ -16,10 +39,9 @@
   padding: var(--sp-10);
   position: relative;
   overflow: hidden;
-  border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-surface);
-  box-shadow: var(--shadow-card);
+  box-shadow: 0 24px 64px rgba(40, 0, 4, 0.35);
 }
 
 .card::before {
@@ -44,15 +66,9 @@
 }
 
 .card__title {
-  margin: 0 0 var(--sp-1);
+  margin: 0;
   font-size: var(--fs-xl);
   font-weight: 700;
-}
-
-.card__subtitle {
-  margin: 0;
-  font-size: var(--fs-sm);
-  color: var(--text-secondary);
 }
 
 .field {

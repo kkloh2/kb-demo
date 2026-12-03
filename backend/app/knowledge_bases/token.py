@@ -1,4 +1,4 @@
-"""The Microsoft Graph token: Data Hub signs in as an app with a certificate (MSAL client credentials).
+"""The Microsoft Graph token: Enterprise Data & Knowledge Portal signs in as an app with a certificate (MSAL client credentials).
 
     msal.ConfidentialClientApplication(
         client_id, authority=<authority host>/<tenant id>,
@@ -8,7 +8,7 @@
                            "public_certificate": <the certificate, only for subject name/issuer auth>})
     .acquire_token_for_client(scopes=["https://graph.microsoft.com/.default"])
 
-Settings (DATAHUB_…): SHAREPOINT_TENANT_ID, SHAREPOINT_CLIENT_ID, SHAREPOINT_PRIVATE_KEY_FILE (PEM),
+Settings (PORTAL_…): SHAREPOINT_TENANT_ID, SHAREPOINT_CLIENT_ID, SHAREPOINT_PRIVATE_KEY_FILE (PEM),
 SHAREPOINT_CERTIFICATE_FILE (.crt / PEM; its thumbprint is worked out from it), and optionally
 SHAREPOINT_KEY_PASSPHRASE, SHAREPOINT_SEND_CERTIFICATE, SHAREPOINT_AUTHORITY_HOST, SHAREPOINT_SCOPE.
 
@@ -41,7 +41,7 @@ class TokenProvider(Protocol):
 
 def _read(path, what: str) -> bytes:
     if path is None:
-        raise TokenUnavailable(f"SharePoint sign-in isn't configured: set DATAHUB_SHAREPOINT_{what}_FILE.")
+        raise TokenUnavailable(f"SharePoint sign-in isn't configured: set PORTAL_SHAREPOINT_{what}_FILE.")
     try:
         return path.read_bytes()
     except OSError as e:
@@ -60,7 +60,7 @@ def load_credential() -> dict:
     try:
         key = serialization.load_pem_private_key(key_pem, password=passphrase)
     except TypeError:
-        raise TokenUnavailable("The SharePoint private key is encrypted: set DATAHUB_SHAREPOINT_KEY_PASSPHRASE.") from None
+        raise TokenUnavailable("The SharePoint private key is encrypted: set PORTAL_SHAREPOINT_KEY_PASSPHRASE.") from None
     except ValueError:
         raise TokenUnavailable("The SharePoint private key isn't a PEM key, or the passphrase is wrong.") from None
     try:
@@ -97,7 +97,7 @@ class CertificateTokenProvider:
                    if not value.strip()]
         if missing:
             raise TokenUnavailable("SharePoint sign-in isn't configured: set "
-                                   + " and ".join(f"DATAHUB_SHAREPOINT_{m}" for m in missing) + ".")
+                                   + " and ".join(f"PORTAL_SHAREPOINT_{m}" for m in missing) + ".")
         credential = load_credential()
         try:
             return msal.ConfidentialClientApplication(

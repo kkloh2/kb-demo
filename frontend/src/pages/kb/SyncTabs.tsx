@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { bytes, getRun, type ItemStatus, type KbDetail as Kb, type Run, type RunDetail } from "../../api/knowledgeBases";
-import { Alert, ErrorMessage, when } from "../../components/common";
+import { useMemo, useState } from "react";
+import { bytes, getRun, listRuns, runItemsCsv, type ItemStatus, type KbDetail as Kb, type Run } from "../../api/knowledgeBases";
+import { Alert, ErrorMessage, useErrors, when } from "../../components/common";
 import { DownloadIcon, EditIcon, EyeIcon, FileIcon, SearchIcon } from "../../components/Icons";
 import { Modal } from "../../components/Modal";
-import { Pager, usePagination } from "../../components/Pager";
+import { Pager } from "../../components/Pager";
+import { useServerList } from "../../components/ServerList";
 import { Select } from "../../components/Select";
 import { SortHeader, useSort } from "../../components/Sort";
 import { EditSetting } from "./EditSetting";
@@ -45,7 +46,7 @@ interface SchedulesProps {
 }
 
 /** Sync schedules: when the knowledge base syncs, and every sync so far. */
-export function SchedulesTab({ token, kb, manage, syncing, runs, error, onReport, onSaved, onSessionEnded }: SchedulesProps) {
+export function SchedulesTab({ token, kb, manage, syncing, runs, onReport, onSaved, onSessionEnded }: SchedulesProps) {
   const [editing, setEditing] = useState(false);
   const daily = kb.sync_schedule === "DAILY";
   const days = [...kb.sync_days].sort();
@@ -102,7 +103,8 @@ export function SchedulesTab({ token, kb, manage, syncing, runs, error, onReport
         </Modal>
       </section>
 
-      <ActivityPanel runs={runs} error={error} onReport={onReport} />
+      <ActivityPanel token={token} kbId={kb.id} refresh={`${kb.last_sync_at}:${kb.running}:${runs?.[0]?.status ?? ""}`}
+        onReport={onReport} onSessionEnded={onSessionEnded} />
     </>
   );
 }
@@ -115,27 +117,24 @@ const FRAMES = [
   { value: "", label: "All time" },
 ];
 
-function ActivityPanel({ runs, error, onReport }: { runs: Run[] | null; error: string | null; onReport: (id: string) => void }) {
+const RUN_COLUMNS = { started: { desc: true }, status: {}, duration: { desc: true }, scanned: { desc: true }, type: {}, by: {} };
+
+/** Sync activity: the history, paged, filtered (time frame, status) and sorted on the server. `refresh`
+ *  changes as syncs start and end, to load it again. */
+function ActivityPanel({ token, kbId, refresh, onReport, onSessionEnded }: {
+  token: string;
+  kbId: string;
+  refresh: string;
+  onReport: (id: string) => void;
+  onSessionEnded: (m: string) => void;
+}) {
   const [frame, setFrame] = useState("90");
   const [status, setStatus] = useState("");
-
-  const filtered = useMemo(() => {
-    const since = frame ? Date.now() - Number(frame) * 86400000 : 0;
-    return (runs ?? []).filter((r) => ms(r.started_at) >= since && (!status || r.status === status));
-  }, [runs, frame, status]);
-  const { sorted, sort, toggle } = useSort(
-    filtered,
-    {
-      started: { value: (r) => r.started_at, desc: true },
-      status: { value: (r) => r.status },
-      duration: { value: (r) => (r.finished_at ? ms(r.finished_at) - ms(r.started_at) : -1), desc: true },
-      scanned: { value: scanned, desc: true },
-      type: { value: (r) => TRIGGER_LABEL[r.trigger] },
-      by: { value: (r) => r.started_by ?? "" },
-    },
-    { key: "started", dir: "desc" },
-  );
-  const { rows, ...pager } = usePagination(sorted);
+  const { error, fail } = useErrors(onSessionEnded);
+  const list = useServerList((p) => listRuns(token, kbId, p, { status, days: frame }), RUN_COLUMNS,
+    { key: "started", dir: "desc" }, fail, { frame, status, refresh });
+  const { rows, sort, toggle, pager } = list;
+  const runs = list.data;
 
   return (
     <section className="panel" aria-labelledby="kb-activity-title">
@@ -172,8 +171,8 @@ function ActivityPanel({ runs, error, onReport }: { runs: Run[] | null; error: s
               </Select>
             </label>
           </div>
-          {filtered.length === 0 ? (
-            <p className="admin-message">{runs.length ? "Nothing matches." : "No syncs yet."}</p>
+          {list.total === 0 ? (
+            <p className="admin-message">{status || frame ? "Nothing matches." : "No syncs yet."}</p>
           ) : (
             <>
               <table className="data-table">
@@ -244,30 +243,9 @@ interface ReportsProps {
 /** Sync reports: one sync — how it went, what it found, and every item it processed. */
 export function ReportsTab({ token, kb, runs, error, runId, onPick, onSessionEnded }: ReportsProps) {
   const run = runs?.find((r) => r.id === runId) ?? runs?.[0] ?? null;
-  const [detail, setDetail] = useState<RunDetail | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
-
-  // Load the items again when another sync is picked or the picked one finishes.
-  useEffect(() => {
-    if (!run) return;
-    let live = true;
-    setDetailError(null);
-    getRun(token, kb.id, run.id)
-      .then((d) => live && setDetail(d))
-      .catch((e) => {
-        if (!live) return;
-        if (e?.status === 401) onSessionEnded(e.message);
-        else setDetailError(e instanceof Error ? e.message : "Couldn't load the report.");
-      });
-    return () => {
-      live = false;
-    };
-  }, [token, kb.id, run?.id, run?.status, onSessionEnded]); // eslint-disable-line react-hooks/exhaustive-deps
-
   if (error) return <section className="panel"><ErrorMessage>{error}</ErrorMessage></section>;
   if (runs === null) return <section className="panel"><p className="admin-message">Loading sync reports…</p></section>;
   if (!run) return <section className="panel"><p className="admin-message">No syncs yet.</p></section>;
-  const items = detail?.id === run.id ? detail.items : null;
 
   return (
     <>
@@ -341,7 +319,7 @@ export function ReportsTab({ token, kb, runs, error, runId, onPick, onSessionEnd
         <SummaryTable run={run} />
       </section>
 
-      <ItemsPanel key={run.id} run={run} items={items} error={detailError} kbName={kb.name} />
+      <ItemsPanel key={run.id} token={token} kbId={kb.id} run={run} kbName={kb.name} onSessionEnded={onSessionEnded} />
     </>
   );
 }
@@ -394,54 +372,45 @@ function SummaryTable({ run }: { run: Run }) {
   );
 }
 
-type ReportItem = RunDetail["items"][number];
+const REPORT_COLUMNS = { name: {}, path: {}, status: {}, error: {}, size: { desc: true } };
 
-function ItemsPanel({ run, items, error, kbName }: { run: Run; items: ReportItem[] | null; error: string | null; kbName: string }) {
+/** One sync's files: paged, searched (path) and filtered on the server; the download is the whole
+ *  matching report, as CSV, in the same order. Loaded again when the sync finishes. */
+function ItemsPanel({ token, kbId, run, kbName, onSessionEnded }: {
+  token: string;
+  kbId: string;
+  run: Run;
+  kbName: string;
+  onSessionEnded: (m: string) => void;
+}) {
   const [status, setStatus] = useState("");
-  const [query, setQuery] = useState("");
-
-  const filtered = useMemo(() => {
-    const qy = query.trim().toLowerCase();
-    return (items ?? []).filter((i) => (!qy || i.path.toLowerCase().includes(qy)) && (!status || i.status === status));
-  }, [items, query, status]);
-  const { sorted, sort, toggle } = useSort(
-    filtered,
-    {
-      name: { value: (i) => i.path.slice(i.path.lastIndexOf("/") + 1) },
-      path: { value: (i) => i.path.slice(0, i.path.lastIndexOf("/")) || "/" },
-      status: { value: (i) => itemLabel(i.status) },
-      error: { value: (i) => i.error ?? "" },
-      size: { value: (i) => i.size, desc: true },
-    },
-    { key: "name", dir: "asc" },
-  );
-  const { rows, ...pager } = usePagination(sorted, 10);
+  const { error, fail } = useErrors(onSessionEnded);
+  const list = useServerList((p) => getRun(token, kbId, run.id, p, status), REPORT_COLUMNS, { key: "name", dir: "asc" },
+    fail, { status, runStatus: run.status }, 10);
+  const { rows, sort, toggle, pager } = list;
+  const items = list.data ? rows : null;
 
   function download() {
-    const cell = (v: string | number | null) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const lines = [
-      ["Name", "Path", "Location", "Status", "Error message", "Size (bytes)"].map(cell).join(","),
-      ...sorted.map((i) => {
-        const cut = i.path.lastIndexOf("/");
-        return [i.path.slice(cut + 1), i.path.slice(0, cut) || "/", i.location,
-          itemLabel(i.status), i.error, i.size].map(cell).join(",");
-      }),
-    ];
-    const url = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${kbName} sync ${run.started_at.slice(0, 16).replace("T", " ").replace(":", "")}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const p = { page: 1, page_size: 10, q: list.query, sort: sort.key, dir: sort.dir };
+    runItemsCsv(token, kbId, run.id, p, status)
+      .then((blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${kbName} sync ${run.started_at.slice(0, 16).replace("T", " ").replace(":", "")}.csv`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      })
+      .catch(fail);
   }
 
   return (
     <section className="panel" aria-labelledby="kb-items-title">
       <div className="panel__head">
         <h2 id="kb-items-title" className="panel__title">
-          Sync items{items ? ` (${items.length})` : ""}
+          Sync items{list.data ? ` (${list.total})` : ""}
         </h2>
-        <button type="button" className="btn-primary" disabled={!sorted.length} onClick={download}>
+        <button type="button" className="btn-primary" disabled={!list.total} onClick={download}>
           <DownloadIcon />
           Download report (CSV)
         </button>
@@ -455,7 +424,7 @@ function ItemsPanel({ run, items, error, kbName }: { run: Run; items: ReportItem
           <div className="toolbar">
             <label className="search">
               <SearchIcon />
-              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or path"
+              <input type="search" value={list.query} onChange={(e) => list.setQuery(e.target.value)} placeholder="Search by name or path"
                 aria-label="Search by name or path" />
             </label>
             <label className="filter">
@@ -470,8 +439,8 @@ function ItemsPanel({ run, items, error, kbName }: { run: Run; items: ReportItem
               </Select>
             </label>
           </div>
-          {filtered.length === 0 ? (
-            <p className="admin-message">{items.length ? "Nothing matches." : "No items."}</p>
+          {list.total === 0 ? (
+            <p className="admin-message">{list.searching || status ? "Nothing matches." : "No items."}</p>
           ) : (
             <>
               <table className="data-table">

@@ -1,0 +1,255 @@
+/* Spaces (pages/spaces). Shared pieces (tables, side sheet, drop zone, pills) come from ui.css. */
+
+/* ---------- Metadata fields: name | value | remove, one row each (MetadataFields.tsx) ---------- */
+.meta-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.meta-fields__row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 64px;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.meta-fields__head {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* The same inputs as .form-field's, also outside a form field (the document sheet). */
+.meta-fields__row input,
+.meta-edit input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  font: inherit;
+  color: var(--text-primary);
+}
+
+.meta-fields__row input:focus,
+.meta-edit input:focus {
+  outline: none;
+  border-color: var(--brand-red);
+  box-shadow: var(--focus-ring);
+}
+
+.meta-fields__row input[readonly],
+.meta-edit input[readonly] {
+  background: var(--gray-050);
+  color: var(--text-secondary);
+}
+
+.meta-fields__label {
+  font-weight: 600;
+}
+
+/* The bin, then + on the last row (a spacer on the others, so the bins line up). */
+.meta-fields__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-1);
+}
+
+/* ---------- Roles held, as pills (MembersTab.tsx; picking them uses .picks in ui.css) ---------- */
+.member-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+/* ---------- Document panels in side sheets (doc-sheet: approvals, groups, user roles) ---------- */
+.doc-sheet {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-6);
+  background: var(--bg-surface);
+}
+
+.doc-sheet > .alert,
+.doc-sheet > .tabs {
+  margin-bottom: var(--sp-4);
+}
+
+.doc-sheet__section + .doc-sheet__section {
+  margin-top: var(--sp-6);
+}
+
+.doc-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.doc-sheet__title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+
+.doc-sheet__actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.doc-sheet__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+}
+
+.meta-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 72px;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.meta-edit + .meta-edit {
+  margin-top: var(--sp-2);
+}
+
+.meta-edit__label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+
+.meta-edit__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-1);
+}
+
+/* The Edit pop-up (DocumentDialog.tsx): the document's own fields line up with the space's, whose
+   last column holds two row buttons. */
+.doc-meta .meta-fields__row {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 72px;
+}
+
+.doc-sheet__preview {
+  height: 70vh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* ---------- Add content / new version (UploadDialog.tsx) ---------- */
+/* Paged (Pager below it), so no scroll box of its own. */
+.upload-list {
+  margin-top: var(--sp-4);
+}
+
+/* ---------- Approvals (pages/approvals) ---------- */
+/* Several commands at the right of a panel's head (e.g. Reject / Request changes / Approve). */
+.panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+}
+
+.history-comment {
+  margin: var(--sp-1) 0 0;
+  white-space: pre-wrap;
+  color: var(--text-secondary);
+}
+
+.version-round {
+  margin-left: var(--sp-2);
+}
+
+/* ---------- Workflows (pages/admin/WorkflowsTab.tsx, Spaces settings) ---------- */
+/* The editor fills the large dialog: the JSON on the left takes the full height, and the right-hand
+   column (details, steps, step types, versions) scrolls on its own, so the dialog never scrolls as
+   well. Messages (errors, "The flow is valid") sit above both columns. */
+.modal--large .modal__body.workflow-editor {
+  overflow: hidden;
+}
+
+/* The editor's columns fill the pop-up, so it keeps the full height. */
+.modal--large:has(.workflow-editor) {
+  height: min(780px, calc(100vh - 48px));
+}
+
+.workflow-editor > * + * {
+  margin-top: var(--sp-4);
+}
+
+.workflow-editor__grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--sp-6);
+  min-height: 0;
+}
+
+.workflow-editor__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-height: 0;
+}
+
+.workflow-editor__info {
+  overflow-y: auto;
+  padding-right: var(--sp-2); /* room for its scrollbar */
+}
+
+/* The JSON editor: code font (beating .form-field textarea's `font: inherit`), filling the column. */
+textarea.flow-json {
+  flex: 1;
+  min-height: 240px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-primary);
+  resize: none;
+  overflow: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
+}
+
+textarea.flow-json:focus {
+  outline: none;
+  border-color: var(--brand-red);
+  box-shadow: var(--focus-ring);
+}
+
+.flow-on {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+.history-step {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+/* Step type codes are long single words: let them break, and keep them small. */
+.steps-table td {
+  overflow-wrap: anywhere;
+}
+
+.steps-table td .muted {
+  font-size: var(--fs-xs);
+}

@@ -9,7 +9,7 @@ Token claims (besides the standard iss/aud/iat/exp):
     title       job title      /
     ...         any claims added by sign-in hooks (e.g. "system_roles", "org_unit_roles" from app.users)
 
-Auth knows nothing about Data Hub's own user records, roles or access: other modules take part
+Auth knows nothing about Enterprise Data & Knowledge Portal's own user records, roles or access: other modules take part
 in sign-in through app.auth.hooks and look people up by LAN ID (Principal.lan_id).
 """
 

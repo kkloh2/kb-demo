@@ -44,10 +44,10 @@ def test_every_file_reports_its_location_in_storage(client, login, fake):
     base = f"s3://test-bucket/kb/risk-{uuid.uuid4().hex[:6]}"
     kb = _make_and_sync(client, admin, fake, storage_base=base + "/")  # a trailing "/" is tidied away
     assert kb["storage_base"] == base
-    items = {i["path"]: i["location"] for i in client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json()}
+    items = {i["path"]: i["location"] for i in client.get(f"/api/knowledge-bases/{kb['id']}/items?page_size=100", headers=admin).json()["items"]}
     assert items["/Policies/Credit.pdf"] == f"{base}/Policies/Credit.pdf"
-    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json()[0]
-    report = client.get(f"/api/knowledge-bases/{kb['id']}/runs/{run['id']}", headers=admin).json()
+    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs?page_size=100", headers=admin).json()["items"][0]
+    report = client.get(f"/api/knowledge-bases/{kb['id']}/runs/{run['id']}?page_size=100", headers=admin).json()
     assert {i["location"] for i in report["items"]} >= {f"{base}/Policies/Credit.pdf"}
     listed = client.get("/api/knowledge-bases", headers=admin).json()
     assert listed["storage_roots"][1:] == ["s3://test-bucket/kb", "hdfs://namenode:8020/kb"]
@@ -99,7 +99,7 @@ def test_only_platform_admins_change_the_paths(client, login, fake):
     assert client.patch(f"/api/knowledge-bases/{kb['id']}", headers=owner, json={"description": "ok"}).status_code == 200
     r = client.patch(f"/api/knowledge-bases/{kb['id']}", headers=admin, json={"storage_base": f"{storage_root}/moved"})
     assert r.status_code == 200 and r.json()["storage_base"] == f"{storage_root}/moved"
-    audit = client.get("/api/audit", headers=admin).json()
+    audit = client.get("/api/audit?page_size=100", headers=admin).json()["items"]
     assert any(e["action"] == "kb.updated" and e["details"].get("storage_base") == f"{storage_root}/moved" for e in audit)
 
 
@@ -117,7 +117,7 @@ def test_a_new_staging_path_is_filled_by_the_next_sync(client, login, fake):
 
 
 def _copy_events(client, admin):
-    return [e for e in client.get("/api/audit", headers=admin).json() if e["action"] in ("kb.copied", "kb.copy_failed")]
+    return [e for e in client.get("/api/audit?page_size=100", headers=admin).json()["items"] if e["action"] in ("kb.copied", "kb.copy_failed")]
 
 
 def test_manual_copy_mode_never_copies_by_itself(client, login, fake):
@@ -131,7 +131,7 @@ def test_after_sync_copies_and_a_failed_copy_never_fails_the_sync(client, login,
     monkeypatch.setattr(get_settings(), "knowledge_base_copy_mode", "after_sync")
     admin = login("admin")
     kb = _make_and_sync(client, admin, fake, **({"storage_base": base} if base else {}))
-    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs", headers=admin).json()[0]
+    run = client.get(f"/api/knowledge-bases/{kb['id']}/runs?page_size=100", headers=admin).json()["items"][0]
     assert run["status"] == "SUCCEEDED"
     [event] = _copy_events(client, admin)
     assert event["action"] == "kb.copy_failed" and "isn't available yet" in event["details"]["error"]
@@ -150,7 +150,7 @@ def test_the_copy_command(client, login, fake, capsys):
 def test_the_viewer_reads_staging_or_storage(client, login, fake, monkeypatch):
     admin = login("admin")
     kb = _create(client, admin, fake, ("+", "/Policies"))
-    credit = next(i for i in client.get(f"/api/knowledge-bases/{kb['id']}/items", headers=admin).json()
+    credit = next(i for i in client.get(f"/api/knowledge-bases/{kb['id']}/items?page_size=100", headers=admin).json()["items"]
                   if i["path"] == "/Policies/Credit.pdf")
     url = f"/api/knowledge-bases/{kb['id']}/items/{credit['item_id']}/file"
     assert client.get(url, headers=admin).content == b"credit v1"  # default: staging

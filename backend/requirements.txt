@@ -1,4 +1,4 @@
-# Data Hub backend: every package installed in backend/.venv, pinned to the exact version.
+# Enterprise Data & Knowledge Portal backend: every package installed in backend/.venv, pinned to the exact version.
 # Python 3.13 (tested on 3.13.5). Runtime target: linux-64; all packages have Linux wheels.
 #
 #   python3.13 -m venv .venv

@@ -1,8 +1,10 @@
 """Creating, changing and deleting knowledge bases. Endpoints check the permissions:
 
-    knowledge_bases.create   at the Knowledge bases root (ADMIN)   resolve a library, browse it, create
+    knowledge_bases.create   at the Knowledge bases root (ADMIN)   resolve a library, browse it, create;
+                                                                   and, like Spaces' administrators,
+                                                                   view, manage and share every one
     knowledge_bases.view     on the knowledge base (OWNER, VIEWER) see it, its items and sync history
-    knowledge_bases.manage   on the knowledge base (OWNER)         change, sync, delete
+    knowledge_bases.manage   on the knowledge base (OWNER)         change, sync, delete, share
 
 Each knowledge base is a KNOWLEDGE_BASE node under the system's root; its creator becomes OWNER.
 """
@@ -63,7 +65,7 @@ def graph_call(fn, *args):
         if e.status == 404:
             raise NotFound("SharePoint can't find that. Check the link.") from None
         if e.status in (401, 403):
-            raise Conflict("SharePoint refused access to that library for Data Hub's account.") from None
+            raise Conflict("SharePoint refused access to that library for Enterprise Data & Knowledge Portal's account.") from None
         raise Conflict(e.message) from None
 
 
@@ -241,15 +243,33 @@ def delete(db: Session, by: User, kb_id: uuid.UUID) -> None:
     sync.remove_staging(kb)
 
 
+ADMIN_PERMISSIONS = frozenset({catalog.P.KB_VIEW, catalog.P.KB_MANAGE})  # what an administrator has on every one
+
+
+def is_platform_admin(db: Session, user: User) -> bool:
+    return access.can(db, user, catalog.P.KB_CREATE, access.root_node(db, SystemCode.KNOWLEDGE_BASES).id)
+
+
+def permissions_on(db: Session, user: User, node: HierarchyNode, admin: bool | None = None) -> frozenset[str]:
+    """The user's permissions on a knowledge base: their roles there, and everything for an administrator."""
+    held = access.permissions_at(db, user, node.id)
+    return held | ADMIN_PERMISSIONS if (is_platform_admin(db, user) if admin is None else admin) else held
+
+
 def visible(db: Session, user: User) -> list[tuple[KnowledgeBase, HierarchyNode, frozenset[str]]]:
-    """Every knowledge base the user may see, with their permissions on it."""
+    """Every knowledge base the user may see (administrators: every one), with their permissions on it."""
     held = {a.node.id: a.permissions for a in access.nodes_of(db, user)}
+    admin = is_platform_admin(db, user)
     rows = db.execute(
         select(KnowledgeBase, HierarchyNode).join(HierarchyNode, HierarchyNode.id == KnowledgeBase.node_id)
         .where(HierarchyNode.deleted_at.is_(None))
     ).all()
-    return [(kb, node, held.get(node.id, frozenset())) for kb, node in rows
-            if catalog.P.KB_VIEW in held.get(node.id, frozenset())]
+    out = []
+    for kb, node in rows:
+        perms = held.get(node.id, frozenset()) | (ADMIN_PERMISSIONS if admin else frozenset())
+        if catalog.P.KB_VIEW in perms:
+            out.append((kb, node, perms))
+    return out
 
 
 def counts(db: Session, kb_ids: list[uuid.UUID]) -> dict[uuid.UUID, dict[str, int]]:

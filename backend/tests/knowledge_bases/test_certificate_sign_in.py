@@ -90,7 +90,7 @@ def test_the_app_is_reused_and_a_401_starts_over(configured):
 def test_an_encrypted_key_and_sending_the_certificate(configured, monkeypatch):
     folder, key, _ = configured
     (folder / "sp.key").write_bytes(_key_pem(key, "s3cret"))
-    with pytest.raises(TokenUnavailable, match="encrypted: set DATAHUB_SHAREPOINT_KEY_PASSPHRASE"):
+    with pytest.raises(TokenUnavailable, match="encrypted: set PORTAL_SHAREPOINT_KEY_PASSPHRASE"):
         CertificateTokenProvider().get()
     monkeypatch.setattr(get_settings(), "sharepoint_key_passphrase", "wrong")
     with pytest.raises(TokenUnavailable, match="passphrase is wrong"):
@@ -113,10 +113,10 @@ def test_a_certificate_for_another_key_or_expired_is_refused(configured):
 
 
 @pytest.mark.parametrize("setting, value, message", [
-    ("sharepoint_tenant_id", "", "set DATAHUB_SHAREPOINT_TENANT_ID"),
-    ("sharepoint_client_id", " ", "set DATAHUB_SHAREPOINT_CLIENT_ID"),
-    ("sharepoint_private_key_file", None, "set DATAHUB_SHAREPOINT_PRIVATE_KEY_FILE"),
-    ("sharepoint_certificate_file", None, "set DATAHUB_SHAREPOINT_CERTIFICATE_FILE"),
+    ("sharepoint_tenant_id", "", "set PORTAL_SHAREPOINT_TENANT_ID"),
+    ("sharepoint_client_id", " ", "set PORTAL_SHAREPOINT_CLIENT_ID"),
+    ("sharepoint_private_key_file", None, "set PORTAL_SHAREPOINT_PRIVATE_KEY_FILE"),
+    ("sharepoint_certificate_file", None, "set PORTAL_SHAREPOINT_CERTIFICATE_FILE"),
 ])
 def test_missing_settings_say_what_to_set(configured, monkeypatch, setting, value, message):
     monkeypatch.setattr(get_settings(), setting, value)

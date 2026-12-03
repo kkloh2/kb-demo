@@ -3,16 +3,24 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.core.limits import TEXT_MAX
+
 # --------------------------------------------------------------------------- users
 
 
-class UserUpsert(BaseModel):
-    """Administrators: add someone before their first sign-in, or edit their details."""
+class DirectoryEntryOut(BaseModel):
+    display_name: str
+    email: str
+    department: str
+    title: str
 
-    display_name: str = Field(min_length=1, max_length=128)
-    email: str | None = Field(default=None, max_length=256)
-    department: str = Field(default="", max_length=128, description="Directory text; grants no access")
-    title: str = Field(default="", max_length=128)
+
+class UserLookupOut(BaseModel):
+    """Adding a user: are they one already, and what does the directory say about them?"""
+
+    lan_id: str
+    user: "UserOut | None" = Field(description="Already a user: their record (nothing to add)")
+    directory: DirectoryEntryOut | None = Field(description="Their directory entry, when it could be read")
 
 
 class UserOut(BaseModel):
@@ -33,17 +41,27 @@ class UserOut(BaseModel):
 class GroupIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     code: str | None = Field(default=None, max_length=64, description="Defaults to the name, upper-case")
-    description: str = Field(default="", max_length=512)
+    description: str = Field(default="", max_length=TEXT_MAX)
     owners: list[str] = Field(min_length=1, description="LAN IDs; they become members")
 
 
 class GroupPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
-    description: str | None = Field(default=None, max_length=512)
+    description: str | None = Field(default=None, max_length=TEXT_MAX)
 
 
 class MemberIn(BaseModel):
     is_owner: bool = False
+
+
+class MembersAddIn(BaseModel):
+    lan_ids: list[str] = Field(min_length=1, max_length=500, description="All of them, or none")
+
+
+class MemberCandidateOut(BaseModel):
+    lan_id: str
+    display_name: str
+    department: str
 
 
 class MemberOut(BaseModel):
@@ -166,3 +184,4 @@ class MyAccessOut(BaseModel):
     lan_id: str
     modules: list[ModuleOut] = Field(description="The navigation panel, in order")
     nodes: list[NodeAccessOut] = Field(description="Every node where the caller holds a role")
+

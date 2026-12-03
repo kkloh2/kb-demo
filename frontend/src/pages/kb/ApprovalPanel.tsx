@@ -65,7 +65,7 @@ export function ApprovalPanel({ token, kb, onSessionEnded }: { token: string; kb
     <section className="panel" aria-labelledby="kb-approval-title">
       <div className="panel__head">
         <h2 id="kb-approval-title" className="panel__title">
-          Approval evidence{files ? ` (${files.length})` : ""}
+          Approval evidence
         </h2>
         <button type="button" className="btn-secondary" onClick={() => setAdding(true)}>
           <UploadIcon />
@@ -199,8 +199,11 @@ function AddFiles({ onCancel, onAdd }: { onCancel: () => void; onAdd: (files: Fi
     <form noValidate onSubmit={submit}>
       <div className="modal__body">
         <Alert>{error}</Alert>
-        <FileDrop files={files} onChange={(f) => { setFiles(f); setFieldError(null); }} accept={APPROVAL_ACCEPT}
-          allowed={isApprovalFile} wrongMessage={approvalWrong} error={fieldError} label="Approval evidence" />
+        <div className="form-field">
+          <span>Files</span>
+          <FileDrop files={files} onChange={(f) => { setFiles(f); setFieldError(null); }} accept={APPROVAL_ACCEPT}
+            allowed={isApprovalFile} wrongMessage={approvalWrong} error={fieldError} label="Approval evidence" disabled={busy} />
+        </div>
       </div>
       <div className="modal__footer">
         <button type="button" className="btn-secondary" onClick={onCancel}>
@@ -208,7 +211,7 @@ function AddFiles({ onCancel, onAdd }: { onCancel: () => void; onAdd: (files: Fi
         </button>
         <button type="submit" className="btn-primary" disabled={busy || files.length === 0}>
           <UploadIcon />
-          {busy ? "Adding…" : files.length > 1 ? `Add ${files.length} files` : "Add file"}
+          {busy ? "Adding…" : "Add files"}
         </button>
       </div>
     </form>

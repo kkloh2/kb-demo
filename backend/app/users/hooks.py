@@ -16,7 +16,7 @@ from app.db.base import utcnow
 from app.users import service
 from app.users.models import User
 
-INACTIVE = "Your Data Hub account is inactive. Ask an administrator to reactivate it."
+INACTIVE = "Your Enterprise Data & Knowledge Portal account is inactive. Ask an administrator to reactivate it."
 
 
 def record_sign_in(db: Session, identity: Identity) -> None:

@@ -2,21 +2,26 @@ import { useState } from "react";
 import { can } from "../api/access";
 import type { ModulePageProps } from "../layouts/AppShell";
 import { AuditTab } from "./admin/AuditTab";
+import { GroupsTab } from "./admin/GroupsTab";
 import { RolesTab } from "./admin/RolesTab";
 import { UsersTab } from "./admin/UsersTab";
+import { WorkflowsTab } from "./admin/WorkflowsTab";
 
-type Tab = "users" | "roles" | "audit";
+type Tab = "users" | "groups" | "roles" | "workflows" | "audit";
 
 /** Each tab and the permission (at the Administration root) that shows it. */
 const TABS: { key: Tab; label: string; permission: string }[] = [
   { key: "users", label: "Users", permission: "users.manage" },
+  { key: "groups", label: "Groups", permission: "groups.manage" },
   { key: "roles", label: "Roles", permission: "administration.use" },
+  { key: "workflows", label: "Workflows", permission: "workflows.manage" },
   { key: "audit", label: "Audit", permission: "audit.view" },
 ];
 
 export type AdminTabProps = ModulePageProps;
 
-/** Administration: users, the role catalogue, and the audit trail. */
+/** Administration: users, groups (Everyone, Admin and managed ones), the role catalogue, approval
+ *  workflows, and the audit trail. */
 export function AdminPage(props: AdminTabProps) {
   const tabs = TABS.filter((t) => can(props.access, t.permission, props.module.node_id));
   const [chosen, setChosen] = useState<Tab | null>(null);
@@ -47,7 +52,9 @@ export function AdminPage(props: AdminTabProps) {
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === "users" && <UsersTab {...props} />}
+        {tab === "groups" && <GroupsTab {...props} />}
         {tab === "roles" && <RolesTab {...props} />}
+        {tab === "workflows" && <WorkflowsTab {...props} />}
         {tab === "audit" && <AuditTab {...props} />}
       </div>
     </div>

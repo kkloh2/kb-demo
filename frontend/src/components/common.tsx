@@ -45,10 +45,17 @@ const ALERT_ICON: Record<AlertTone, ReactNode> = {
  * A banner (see ALERTS in tokens.css): red for an error that stopped an action, amber for a
  * warning, grey for information, green when something worked. Renders nothing without children.
  * Every banner has a × to clear it; a new message shows again. `onClose` lets the owner forget it too.
+ * `attempt`: a counter the owner bumps on every try (e.g. each Sign in click), so the same message
+ * shows again for a new attempt even after it was cleared.
  */
-export function Alert({ tone = "error", children, onClose }: { tone?: AlertTone; children: ReactNode; onClose?: () => void }) {
+export function Alert({ tone = "error", children, onClose, attempt }: {
+  tone?: AlertTone;
+  children: ReactNode;
+  onClose?: () => void;
+  attempt?: number;
+}) {
   const [cleared, setCleared] = useState(false);
-  useEffect(() => setCleared(false), [children]); // a new message is shown again
+  useEffect(() => setCleared(false), [children, attempt]); // a new message, or a new attempt, is shown again
   if (!children || cleared) return null;
   return (
     <div className={`alert alert--${tone}`} role={tone === "error" ? "alert" : "status"}>
@@ -84,6 +91,7 @@ export function StatusBadge({ status }: { status: string }) {
 export function Confirm({
   message,
   confirmLabel,
+  cancelLabel = "Cancel",
   busyLabel = "Working…",
   icon,
   danger = true,
@@ -92,6 +100,7 @@ export function Confirm({
 }: {
   message: ReactNode;
   confirmLabel: string;
+  cancelLabel?: string;
   busyLabel?: string;
   /** The confirm button's icon (see the button standard in tokens.css). */
   icon: ReactNode;
@@ -121,7 +130,7 @@ export function Confirm({
       </div>
       <div className="modal__footer">
         <button type="button" className="btn-secondary" onClick={onCancel}>
-          Cancel
+          {cancelLabel}
         </button>
         <button type="button" className={danger ? "btn-danger" : "btn-primary"} onClick={confirm} disabled={busy}>
           {icon}

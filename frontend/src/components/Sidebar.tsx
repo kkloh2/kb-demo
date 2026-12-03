@@ -39,7 +39,7 @@ export function Sidebar({ user, items, active, collapsed, onToggle, onNavigate, 
         ) : (
           <>
             <img src="/ocbc-symbol.svg" alt="" />
-            <span className="sidebar__product">Data Hub</span>
+            <span className="sidebar__product">Enterprise Data & Knowledge Portal</span>
             <button
               type="button"
               className="icon-btn sidebar__collapse"

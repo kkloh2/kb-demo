@@ -1,26 +1,31 @@
-import { useEffect, useState } from "react";
 import { ChevronIcon, PageEdgeIcon } from "./Icons";
 import { Select } from "./Select";
 
-const PAGE_SIZES = [10, 25, 50];
+const PAGE_SIZES = [10, 25, 50, 100]; // the server accepts these (app/core/paging.py)
 
-/** Client-side pagination state. Resets to page 1 when the items or page size change. */
-export function usePagination<T>(items: T[], initialSize = 25) {
-  const [pageSize, setPageSize] = useState(initialSize);
-  const [page, setPage] = useState(1);
-  useEffect(() => setPage(1), [items, pageSize]);
-  const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
-  return {
-    rows: items.slice((page - 1) * pageSize, page * pageSize),
-    page,
-    pageCount,
-    pageSize,
-    setPage,
-    setPageSize,
-  };
+interface Props {
+  page: number;
+  pageCount: number;
+  pageSize: number;
+  setPage: (page: number) => void;
+  setPageSize: (size: number) => void;
 }
 
-type Props = Omit<ReturnType<typeof usePagination>, "rows">;
+/** The page numbers to show: all of them up to 7, else the first, the last, and two either side
+ *  of the current one, with gaps ("…") between. */
+function pageNumbers(page: number, count: number): (number | "gap")[] {
+  if (count <= 7) return Array.from({ length: count }, (_, i) => i + 1);
+  const keep = new Set([1, count, page - 1, page, page + 1].filter((n) => n >= 1 && n <= count));
+  if (page <= 3) [2, 3, 4].forEach((n) => keep.add(n));
+  if (page >= count - 2) [count - 3, count - 2, count - 1].forEach((n) => keep.add(n));
+  const sorted = [...keep].sort((a, b) => a - b);
+  const out: (number | "gap")[] = [];
+  sorted.forEach((n, i) => {
+    if (i > 0 && n - sorted[i - 1] > 1) out.push("gap");
+    out.push(n);
+  });
+  return out;
+}
 
 /** "Items per page" select plus first / previous / pages / next / last buttons. */
 export function Pager({ page, pageCount, pageSize, setPage, setPageSize }: Props) {
@@ -43,7 +48,11 @@ export function Pager({ page, pageCount, pageSize, setPage, setPageSize }: Props
         <button type="button" aria-label="Previous page" disabled={page === 1} onClick={() => setPage(page - 1)}>
           <ChevronIcon dir="left" />
         </button>
-        {Array.from({ length: pageCount }, (_, i) => i + 1).map((n) => (
+        {pageNumbers(page, pageCount).map((n, i) => n === "gap" ? (
+          <span key={`gap${i}`} className="pager__gap" aria-hidden="true">
+            …
+          </span>
+        ) : (
           <button
             key={n}
             type="button"

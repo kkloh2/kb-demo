@@ -1,10 +1,10 @@
 """Copy to storage: make a knowledge base's storage base match its staging folder (new and changed
 files copied, gone ones removed). A downstream step, separate from the sync:
 
-    DATAHUB_KNOWLEDGE_BASE_COPY_MODE=manual       (default) Data Hub never copies by itself; an
+    PORTAL_KNOWLEDGE_BASE_COPY_MODE=manual       (default) Enterprise Data & Knowledge Portal never copies by itself; an
                                                   external job or an operator runs it, e.g.
                                                   `python -m app.knowledge_bases.copy <id>` from backend/
-    DATAHUB_KNOWLEDGE_BASE_COPY_MODE=after_sync   Data Hub runs it after each successful sync
+    PORTAL_KNOWLEDGE_BASE_COPY_MODE=after_sync   Enterprise Data & Knowledge Portal runs it after each successful sync
 
 Every storage target is a placeholder for now (storage.py), so a copy ends with "not available
 yet". A failed copy is logged and written to the audit log ("kb.copy_failed"); it never fails the

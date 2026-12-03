@@ -4,7 +4,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-DESCRIPTION_MAX = 500  # the frontend shows the same limit (DESCRIPTION_MAX in api/knowledgeBases.ts)
+from app.core.limits import TEXT_MAX as DESCRIPTION_MAX
+from app.core.paging import Page
 
 
 class ResolveIn(BaseModel):
@@ -109,11 +110,21 @@ class KbOut(BaseModel):
     permissions: list[str]
 
 
-class KbListOut(BaseModel):
+class KbStatsOut(BaseModel):
+    """Across every knowledge base the person sees (not just this page)."""
+
+    total: int
+    changed_24h: int = Field(description="A sync added, changed or removed a file in the last 24 hours")
+    synced_24h: int
+    up_to_date: int = Field(description="Not running, and the last sync completed")
+    running: int = Field(description="Syncing now (the page polls while this is above 0)")
+
+
+class KbListOut(Page[KbOut]):
     can_create: bool
     mock: bool = Field(description="A local folder stands in for SharePoint (development)")
     timezone: str = Field(description="The clock daily syncs run on")
-    items: list[KbOut]
+    stats: KbStatsOut
     staging_roots: list[str] = Field(description="Where staging paths may go; the first is the default root")
     storage_roots: list[str] = Field(description="Where storage bases may go; the first is the default root")
     copy_mode: str = Field(description='"manual" or "after_sync"')
@@ -173,7 +184,12 @@ class RunItemOut(BaseModel):
 
 
 class RunDetailOut(RunOut):
+    """The sync, and a page of its report's files (?q= path, ?status=, sorted)."""
+
     items: list[RunItemOut]
+    total: int
+    page: int
+    page_size: int
 
 
 class ApprovalFileOut(BaseModel):
@@ -186,6 +202,16 @@ class ApprovalFileOut(BaseModel):
     uploaded_at: datetime
 
 
+class MemberPageOut(BaseModel):
+    """A page of members, and how many owners there are in all (the last one can't be removed)."""
+
+    items: list["MemberOut"]
+    total: int
+    page: int
+    page_size: int
+    owners: int
+
+
 class MemberOut(BaseModel):
     id: int  # the grant
     principal_type: str  # USER or GROUP
@@ -196,11 +222,17 @@ class MemberOut(BaseModel):
     granted_at: datetime
 
 
-class MemberIn(BaseModel):
+class PersonIn(BaseModel):
     """Exactly one of lan_id / group."""
 
     lan_id: str | None = Field(default=None, max_length=64)
     group: str | None = Field(default=None, max_length=64)
+
+
+class MembersAddIn(BaseModel):
+    """Share with these users and groups, each with this role: all of them, or none."""
+
+    people: list[PersonIn] = Field(min_length=1, max_length=500)
     role: str = Field(description="OWNER or VIEWER")
 
 
@@ -213,3 +245,7 @@ class CandidateOut(BaseModel):
     id: str  # LAN ID or group code
     name: str
     detail: str  # a user's department; a group's member count
+    size: int | None = None  # a group's member count (None for a user)
+
+
+MemberPageOut.model_rebuild()

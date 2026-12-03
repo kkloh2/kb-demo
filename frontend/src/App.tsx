@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { logout, me, type LoginResponse, type User } from "./api/auth";
+import { docChecks } from "./pages/doc-checker/results";
 import { AppShell } from "./layouts/AppShell";
 import { LoginPage } from "./pages/LoginPage";
 
@@ -53,12 +54,14 @@ export default function App() {
 
   function handleSignOut() {
     if (session) void logout(session.token);
+    docChecks.clear();
     writeToken(null);
     setSession(null);
   }
 
   /** The server ended the session (e.g. the user's roles changed): back to sign-in, saying why. */
   function handleSessionEnded(message: string) {
+    docChecks.clear();
     writeToken(null);
     setNotice(message);
     setSession(null);

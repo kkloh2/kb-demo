@@ -171,3 +171,4 @@ def _read_directory(path: Path) -> dict[str, Any]:
         log.error("Directory file %s has no 'users' mapping", path)
         raise DirectoryUnavailable(_UNAVAILABLE)
     return {str(k).strip().lower(): v for k, v in users.items()}
+

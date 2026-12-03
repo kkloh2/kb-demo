@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { listAudit, type AuditEvent } from "../../api/access";
 import { SearchIcon } from "../../components/Icons";
-import { Pager, usePagination } from "../../components/Pager";
+import { Pager } from "../../components/Pager";
 import { Select } from "../../components/Select";
-import { SortHeader, useSort } from "../../components/Sort";
+import { useServerList } from "../../components/ServerList";
+import { SortHeader } from "../../components/Sort";
 import type { AdminTabProps } from "../AdminPage";
 import { ErrorMessage, useErrors, when } from "../../components/common";
 
@@ -20,54 +21,28 @@ function summary(e: AuditEvent): string {
   return parts.join(" ") || (e.target_id ?? "");
 }
 
+const COLUMNS = { at: { desc: true }, actor: {}, action: {} };
+
 /** The audit trail, newest first. It can't be changed. */
 export function AuditTab({ token, onSessionEnded }: AdminTabProps) {
-  const [events, setEvents] = useState<AuditEvent[] | null>(null);
-  const [query, setQuery] = useState("");
   const [action, setAction] = useState("");
   const { error, fail } = useErrors(onSessionEnded);
 
-  useEffect(() => {
-    listAudit(token, { limit: 500 }).then(setEvents).catch(fail);
-  }, [token, fail]);
-
-  // Filters apply as you type or choose (see FILTERS in tokens.css).
-  const actions = useMemo(() => [...new Set((events ?? []).map((e) => e.action))].sort(), [events]);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (events ?? []).filter(
-      (e) => (!q || (e.actor ?? "system").toLowerCase().includes(q)) && (!action || e.action === action),
-    );
-  }, [events, query, action]);
-
-  const { sorted, sort, toggle } = useSort(
-    filtered,
-    {
-      at: { value: (e) => e.at, desc: true },
-      actor: { value: (e) => e.actor ?? "" },
-      action: { value: (e) => e.action },
-    },
-    { key: "at", dir: "desc" },
-  );
-  const { rows, ...pager } = usePagination(sorted);
+  // Paged, searched (actor's LAN ID) and filtered on the server; as you type or choose (FILTERS in tokens.css).
+  const list = useServerList((p) => listAudit(token, p, { action }), COLUMNS, { key: "at", dir: "desc" }, fail, action);
+  const { rows, sort, toggle, pager } = list;
+  const actions = list.data?.actions ?? [];
 
   return (
-    <section className="panel" aria-labelledby="audit-title">
-      <div className="panel__head">
-        <div>
-          <h2 id="audit-title" className="panel__title">
-            Audit trail
-          </h2>
-        </div>
-      </div>
+    <section className="panel" aria-label="Audit trail">
 
       <div className="toolbar">
         <label className="search">
           <SearchIcon />
           <input
             type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            value={list.query}
+            onChange={(e) => list.setQuery(e.target.value)}
             placeholder="Search by LAN ID"
             aria-label="Search by LAN ID"
           />
@@ -87,11 +62,11 @@ export function AuditTab({ token, onSessionEnded }: AdminTabProps) {
 
       {error ? (
         <ErrorMessage>{error}</ErrorMessage>
-      ) : events === null ? (
+      ) : list.data === null ? (
         <p className="admin-message">Loading events…</p>
-      ) : events.length === 0 ? (
+      ) : list.total === 0 && !list.searching && !action ? (
         <p className="admin-message">No events.</p>
-      ) : filtered.length === 0 ? (
+      ) : list.total === 0 ? (
         <p className="admin-message">Nothing matches.</p>
       ) : (
         <>

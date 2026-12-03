@@ -119,6 +119,11 @@
   font-size: var(--fs-sm);
 }
 
+/* Two tables in one panel (e.g. a space's Workflow tab, a check report) never touch. */
+.data-table + .data-table {
+  margin-top: var(--sp-6);
+}
+
 .data-table th,
 .data-table td {
   padding: 0 var(--sp-4);
@@ -231,7 +236,7 @@
   cursor: pointer;
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover:not(:disabled) {
   background: var(--gray-050);
 }
 
@@ -273,6 +278,12 @@
   padding: var(--sp-6);
 }
 
+/* Tabs inside a pop-up (e.g. Review), with their panel below. */
+.modal__body > .tabs,
+.modal__body > .alert {
+  margin-bottom: var(--sp-4);
+}
+
 .modal__footer {
   display: flex;
   justify-content: flex-end;
@@ -301,6 +312,70 @@
 
 .form-field > span {
   font-weight: 600;
+}
+
+/* Pick-several choices in a form (a space's roles, a sync's days): a fieldset of toggle boxes, the
+   same 40px height as the fields and buttons around them; ticked ones turn red. */
+.picks {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.picks legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.picks__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.pick {
+  position: relative;
+  cursor: pointer;
+}
+
+.pick input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pick span {
+  display: grid;
+  place-items: center;
+  min-width: 52px;
+  height: 40px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.pick input:checked + span {
+  border-color: var(--brand-red);
+  background: var(--brand-red-050);
+  color: var(--brand-red-600);
+}
+
+.pick input:focus-visible + span {
+  box-shadow: var(--focus-ring);
+}
+
+.pick input:disabled + span {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.picks:has(.field-error) .pick span {
+  border-color: var(--danger);
 }
 
 .form-field input {
@@ -388,12 +463,6 @@
 .btn-danger:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
-}
-
-.btn-primary:disabled,
-.btn-danger:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 
 .btn-danger {
@@ -575,11 +644,6 @@
 
 .data-table--compact th {
   height: 36px;
-}
-
-.btn-secondary:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 /* ---------- Status pills (one tone per meaning) ---------- */
@@ -792,11 +856,16 @@
   border-color: var(--danger);
 }
 
-/* ---------- Large pop-up: sized to the screen, the body scrolls inside ---------- */
+/* ---------- Large pop-up: wide; as tall as its content, up to the screen (then the body scrolls
+   inside). No empty space under a short list. ---------- */
 .modal--large {
   width: min(1080px, calc(100vw - 48px));
+  max-height: min(780px, calc(100vh - 48px));
+}
+
+/* A step-by-step pop-up (Create knowledge base) keeps the full height, so it doesn't jump between steps. */
+.modal--large:has(.steps) {
   height: min(780px, calc(100vh - 48px));
-  max-height: none;
 }
 
 .modal--large[open] {
@@ -1021,7 +1090,9 @@
   background: var(--brand-red-050);
 }
 
-/* ---------- FILES: picking or dropping files to upload (components/FileDrop.tsx) ---------- */
+/* ---------- FILES: picking or dropping files to upload (components/FileDrop.tsx, spaces' Add content) ----------
+   A dashed zone to drop onto, with "Choose files" (and in Add content "Choose folder") buttons in it.
+   Only a drag over it turns it red: the zone itself isn't a button. */
 .drop-zone {
   display: flex;
   flex-direction: column;
@@ -1036,36 +1107,24 @@
   font-size: var(--fs-sm);
   color: var(--text-secondary);
   text-align: center;
-  cursor: pointer;
 }
 
-.drop-zone svg {
+.drop-zone > svg {
   width: var(--icon-lg);
   height: var(--icon-lg);
   color: var(--text-muted);
 }
 
-.drop-zone:hover,
 .drop-zone--over {
   border-color: var(--brand-red);
   background: var(--brand-red-050);
 }
 
-.drop-zone:focus-within {
-  border-color: var(--brand-red);
-  box-shadow: var(--focus-ring);
-}
-
-.drop-zone__browse {
-  color: var(--brand-red-600);
-  font-weight: 600;
-}
-
-.drop-zone input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
+.upload-picks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
 }
 
 .file-list {
@@ -1078,4 +1137,13 @@
   width: var(--icon-sm);
   height: var(--icon-sm);
   color: var(--brand-red-600);
+}
+
+
+/* A gap between page numbers ("…") when there are many pages. */
+.pager__gap {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  color: var(--text-muted);
 }

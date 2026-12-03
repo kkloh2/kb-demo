@@ -1,8 +1,8 @@
 """Users and user groups.
 
 Who may do what (endpoints check the permissions; the rules about the data are kept here):
-    users.manage    (Administration ADMIN)  list users, add one before their first sign-in, edit,
-                                            deactivate and reactivate. Users are never deleted.
+    users.manage    (Administration ADMIN)  list users, deactivate and reactivate them. Users are
+                                            created at their first sign-in and never deleted.
     groups.manage   (Administration ADMIN)  create and delete groups, and manage any group
     a group's owners                        add and remove its members and owners, rename it
 
@@ -57,49 +57,6 @@ def list_users(db: Session, *, include_inactive: bool = False) -> list[User]:
     if not include_inactive:
         q = q.where(User.status == UserStatus.ACTIVE)
     return list(db.scalars(q))
-
-
-def _clean_email(db: Session, email: str | None, user: User | None) -> str | None:
-    email = (email or "").strip().lower() or None
-    if email is None:
-        return None
-    other = db.scalar(select(User).where(User.email == email, User.id != (user.id if user else -1)))
-    if other is not None:
-        raise Conflict(f"{email} is already the email of {other.lan_id}.")
-    return email
-
-
-@dataclass(frozen=True)
-class UserResult:
-    user: User
-    created: bool
-
-
-def upsert_user(db: Session, by: User, lan_id: str, *, display_name: str, email: str | None, department: str = "", title: str = "") -> UserResult:
-    """Add a user before their first sign-in, or edit their details. The directory refreshes
-    the details at every sign-in."""
-    lan_id = lan_id.strip().lower()
-    if not lan_id or not display_name.strip():
-        raise InvalidRequest("Enter a LAN ID and display name.")
-    user = get_by_lan_id(db, lan_id)
-    created = user is None
-    clean_email = _clean_email(db, email, user)
-    if user is None:
-        user = User(lan_id=lan_id)
-        db.add(user)
-    before = None if created else {"display_name": user.display_name, "email": user.email, "department": user.department,
-                                  "title": user.title}
-    user.display_name, user.email = display_name.strip(), clean_email
-    user.department, user.title = department.strip(), title.strip()
-    db.flush()
-    after = {"display_name": user.display_name, "email": user.email, "department": user.department, "title": user.title}
-    if created:
-        audit.record(db, "user.created", actor_id=by.id, target_type="user", target_id=lan_id, user=lan_id, **after)
-    elif before != after:
-        audit.record(db, "user.updated", actor_id=by.id, target_type="user", target_id=lan_id, user=lan_id,
-                     before=before, after=after)
-    db.commit()
-    return UserResult(user, created)
 
 
 def deactivate_user(db: Session, by: User, lan_id: str) -> User:
@@ -210,6 +167,10 @@ def can_manage_group(db: Session, user: User, group: UserGroup) -> bool:
     return bool(m and m.is_owner and user.active)
 
 
+def _built_in(group: UserGroup) -> bool:
+    return group.kind in (GroupKind.EVERYONE, GroupKind.ADMINS)
+
+
 def require_manager(db: Session, user: User, group: UserGroup) -> None:
     if group.kind == GroupKind.EVERYONE:
         raise Conflict("EVERYONE is built in and can't be changed.")
@@ -223,7 +184,8 @@ def can_see_group(db: Session, user: User, group: UserGroup) -> bool:
 
 def list_groups(db: Session, user: User) -> list[UserGroup]:
     """Administrators see every group; others the groups they're in (and EVERYONE)."""
-    q = select(UserGroup).order_by((UserGroup.kind != GroupKind.EVERYONE), UserGroup.name)  # EVERYONE first
+    q = select(UserGroup).order_by(UserGroup.kind != GroupKind.EVERYONE, UserGroup.kind != GroupKind.ADMINS,
+                                   UserGroup.name)  # EVERYONE, then Admin, first
     if not is_group_admin(db, user):
         mine = select(GroupMember.group_id).where(GroupMember.user_id == user.id)
         q = q.where((UserGroup.id.in_(mine)) | (UserGroup.kind == GroupKind.EVERYONE))
@@ -247,7 +209,7 @@ def create_group(db: Session, by: User, *, name: str, code: str | None, descript
     code = _code_from(code or name)
     if not name or not code:
         raise InvalidRequest("Enter a group name.")
-    if code == catalog.EVERYONE or get_group(db, code) is not None:
+    if code in (catalog.EVERYONE, catalog.ADMINS) or get_group(db, code) is not None:
         raise Conflict(f"A group with code {code} already exists.")
     owner_users = [require_user(db, lan) for lan in dict.fromkeys(o.strip().lower() for o in owners if o.strip())]
     if not owner_users:
@@ -269,6 +231,8 @@ def create_group(db: Session, by: User, *, name: str, code: str | None, descript
 
 def update_group(db: Session, by: User, group: UserGroup, *, name: str | None, description: str | None) -> UserGroup:
     require_manager(db, by, group)
+    if _built_in(group):
+        raise Conflict(f"{group.name} is built in and can't be renamed.")
     before = {"name": group.name, "description": group.description}
     if name is not None:
         if not name.strip():
@@ -286,8 +250,8 @@ def update_group(db: Session, by: User, group: UserGroup, *, name: str | None, d
 
 def delete_group(db: Session, by: User, group: UserGroup) -> None:
     """Administrators only. Its members and every grant to it go with it."""
-    if group.kind == GroupKind.EVERYONE:
-        raise Conflict("EVERYONE is built in and can't be deleted.")
+    if _built_in(group):
+        raise Conflict(f"{group.name} is built in and can't be deleted.")
     grants = list(db.scalars(select(NodeGrant).where(NodeGrant.group_id == group.id)))
     for g in grants:
         audit.record(db, "grant.removed", actor_id=by.id, system_code=g.system_code, node_id=g.node_id, target_type="grant",
@@ -306,8 +270,11 @@ def _owner_count(db: Session, group: UserGroup) -> int:
 
 
 def set_member(db: Session, by: User, group: UserGroup, lan_id: str, *, is_owner: bool) -> GroupMember:
-    """Add the user to the group, or change whether they own it."""
+    """Add the user to the group, or change whether they own it. The Admin group has no owners: any
+    administrator manages it."""
     require_manager(db, by, group)
+    if group.kind == GroupKind.ADMINS:
+        is_owner = False
     user = require_user(db, lan_id)
     m = membership(db, group, user)
     if m is None:
@@ -330,6 +297,33 @@ def set_member(db: Session, by: User, group: UserGroup, lan_id: str, *, is_owner
     return m
 
 
+def member_candidates(db: Session, by: User, group: UserGroup) -> list[User]:
+    """Active users who could be added to the group (not in it yet)."""
+    require_manager(db, by, group)
+    inside = select(GroupMember.user_id).where(GroupMember.group_id == group.id)
+    return list(db.scalars(select(User).where(User.status == UserStatus.ACTIVE, User.id.not_in(inside))))
+
+
+def add_members(db: Session, by: User, group: UserGroup, lan_ids: list[str]) -> None:
+    """Add several users as members: all of them, or none if one can't be added (unknown, inactive,
+    or already in the group)."""
+    require_manager(db, by, group)
+    lan_ids = list(dict.fromkeys(i.strip().lower() for i in lan_ids if i.strip()))
+    if not lan_ids:
+        raise InvalidRequest("Choose at least one user.")
+    people = [require_user(db, i) for i in lan_ids]
+    for user in people:
+        if not user.active:
+            raise Conflict(f"{user.lan_id} is inactive.")
+        if membership(db, group, user) is not None:
+            raise Conflict(f"{user.lan_id} is already in {group.name}.")
+    for user in people:
+        db.add(GroupMember(group_id=group.id, user_id=user.id, is_owner=False, added_by_id=by.id))
+        audit.record(db, "group.member.added", actor_id=by.id, target_type="group", target_id=group.code, group=group.code,
+                     group_name=group.name, user=user.lan_id, is_owner=False)
+    db.commit()
+
+
 def remove_member(db: Session, by: User, group: UserGroup, lan_id: str) -> None:
     require_manager(db, by, group)
     user = require_user(db, lan_id)
@@ -338,7 +332,11 @@ def remove_member(db: Session, by: User, group: UserGroup, lan_id: str) -> None:
         raise NotFound(f"{user.lan_id} isn't in {group.code}.")
     db.delete(m)
     db.flush()
-    if _owner_count(db, group) == 0:
+    if group.kind == GroupKind.ADMINS:
+        if not db.scalar(select(GroupMember.user_id).join(User, User.id == GroupMember.user_id)
+                         .where(GroupMember.group_id == group.id, User.status == UserStatus.ACTIVE).limit(1)):
+            raise Conflict("The Admin group needs at least one active member.")
+    elif _owner_count(db, group) == 0:
         raise Conflict("A group needs at least one owner: make someone else an owner first.")
     access.enforce_admin_remains(db)
     audit.record(db, "group.member.removed", actor_id=by.id, target_type="group", target_id=group.code, group=group.code,

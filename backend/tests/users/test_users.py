@@ -3,8 +3,8 @@
 import pytest
 
 from app.db.session import init_db, new_session
-from app.users import access, catalog
-from app.users.models import NodeGrant, User
+from app.users import access, catalog, service
+from app.users.models import GroupMember, NodeGrant, User
 
 
 def _user(lan_id: str) -> User:
@@ -59,8 +59,10 @@ def test_an_email_someone_else_has_does_not_block_sign_in(client, login, directo
 
 def test_a_new_user_can_open_only_what_everyone_can(client, login):
     me = client.get("/api/me/access", headers=login("analyst")).json()
-    assert [m["code"] for m in me["modules"]] == ["DOC_CHECKER"]  # the document checker is open to everyone
-    assert [(n["system"], n["node_type"]) for n in me["nodes"]] == [("DOC_CHECKER", "ROOT")]
+    assert [m["code"] for m in me["modules"]] == ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"]  # open to everyone (what's inside is shared per item)
+    # Approvals is open to everyone too, but shown only to people who can decide something.
+    assert sorted((n["system"], n["node_type"]) for n in me["nodes"]) == [("APPROVALS", "ROOT"), ("DOC_CHECKER", "ROOT"),
+                                                                                 ("KNOWLEDGE_BASES", "ROOT"), ("SPACES", "ROOT")]
 
 
 # --------------------------------------------------------------------------- bootstrap administrators
@@ -72,28 +74,30 @@ def test_bootstrap_admin_is_seeded_before_anyone_signs_in(client):
     assert _is_admin("admin")
     with new_session() as db:
         assert {(g.system_code, g.role_code, g.source) for g in db.query(NodeGrant)} == {
-            ("ADMINISTRATION", "ADMIN", "BOOTSTRAP"), ("KNOWLEDGE_BASES", "ADMIN", "BOOTSTRAP"),
-            ("DOC_CHECKER", "USER", "BOOTSTRAP")}  # the last to EVERYONE
+            ("DOC_CHECKER", "USER", "BOOTSTRAP"), ("APPROVALS", "USER", "BOOTSTRAP"),
+            ("KNOWLEDGE_BASES", "USER", "BOOTSTRAP"), ("SPACES", "USER", "BOOTSTRAP")}  # to EVERYONE
+        assert [u.lan_id for u, _ in service.members_of(db, access.admins_group(db))] == ["admin"]
 
 
 def test_first_sign_in_fills_in_the_seeded_admin(client, login):
     login("admin")
-    assert (_user("admin").display_name, _user("admin").email) == ("Data Hub Admin", "admin@datahub.local")
+    assert (_user("admin").display_name, _user("admin").email) == ("Portal Admin", "admin@datahub.local")
 
 
 def test_admin_sees_administration_in_the_navigation(client, login):
     me = client.get("/api/me/access", headers=login("admin")).json()
-    assert [m["code"] for m in me["modules"]] == ["KNOWLEDGE_BASES", "DOC_CHECKER", "ADMINISTRATION"]
+    assert [m["code"] for m in me["modules"]] == ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER", "ADMINISTRATION"]
     admin_node = next(n for n in me["nodes"] if n["system"] == "ADMINISTRATION")
-    assert admin_node["roles"] == ["ADMIN"]
-    assert set(admin_node["permissions"]) == {p.value for p in catalog.P if not p.value.startswith(("knowledge_bases.", "doc_checker."))}
+    assert admin_node["roles"] == []  # no role: an administrator through the Admin group
+    assert set(admin_node["permissions"]) == {p.value for p in catalog.P if not p.value.startswith(("knowledge_bases.", "doc_checker.", "spaces.", "approvals."))}
 
 
 def test_seeding_is_idempotent(client):
     init_db()
     init_db()
     with new_session() as db:
-        assert db.query(NodeGrant).count() == 3  # ADMIN of Administration and of Knowledge bases; USER of Document checker to EVERYONE
+        # USER of Document checker, Approvals, Knowledge bases and Spaces to EVERYONE
+        assert db.query(NodeGrant).count() == 4
 
 
 def test_admin_comes_back_when_nobody_active_is_one(client, login):
@@ -104,15 +108,12 @@ def test_admin_comes_back_when_nobody_active_is_one(client, login):
     assert _is_admin("admin")
 
 
-def test_bootstrap_does_nothing_while_another_admin_exists(client, login):
+def test_bootstrap_does_nothing_while_the_admin_group_has_an_active_member(client, login):
     admin = login("admin")
     login("analyst")
-    root = next(s["root_node_id"] for s in client.get("/api/systems", headers=admin).json() if s["code"] == "ADMINISTRATION")
-    assert client.post(f"/api/nodes/{root}/grants", headers=admin, json={"lan_id": "analyst", "role": "ADMIN"}).status_code == 201
-    grants = client.get(f"/api/nodes/{root}/grants", headers=admin).json()
-    bootstrap = next(g for g in grants if g["principal"] == "admin")
+    assert client.put("/api/groups/ADMIN/members/analyst", headers=admin, json={"is_owner": False}).status_code == 200
     analyst = login("analyst")
-    assert client.delete(f"/api/nodes/{root}/grants/{bootstrap['id']}", headers=analyst).status_code == 204
+    assert client.delete("/api/groups/ADMIN/members/admin", headers=analyst).status_code == 204
     init_db()
     assert not _is_admin("admin") and _is_admin("analyst")
 
@@ -122,7 +123,7 @@ def test_every_bootstrap_lan_id_is_seeded(client, monkeypatch):
     from app.users import seed
 
     with new_session() as db:
-        db.query(NodeGrant).delete()
+        db.query(GroupMember).delete()  # nobody in the Admin group
         db.commit()
     settings = get_settings().model_copy(update={"bootstrap_admins": ["admin", " Ops.Lead "]})
     monkeypatch.setattr(seed, "get_settings", lambda: settings)
@@ -138,25 +139,16 @@ def test_every_bootstrap_lan_id_is_seeded(client, monkeypatch):
 def test_only_admins_manage_users(client, login):
     analyst = login("analyst")
     assert client.get("/api/users", headers=analyst).status_code == 403
-    assert client.put("/api/users/x", headers=analyst, json={"display_name": "X"}).status_code == 403
+    assert client.put("/api/users/x", headers=analyst, json={"display_name": "X"}).status_code == 405  # nobody adds users
     assert client.get("/api/users").status_code == 401
 
 
-def test_admin_adds_and_edits_a_user_before_they_sign_in(client, login):
+def test_users_come_only_from_signing_in(client, login):
     admin = login("admin")
-    r = client.put("/api/users/New.Person", headers=admin, json={"display_name": "New Person", "email": "NP@x.local"})
-    assert r.status_code == 201 and r.json()["lan_id"] == "new.person" and r.json()["email"] == "np@x.local"
-    r = client.put("/api/users/new.person", headers=admin,
-                   json={"display_name": "New P", "department": "Risk Management", "title": "Analyst"})
-    assert r.status_code == 200
-    assert (r.json()["display_name"], r.json()["email"], r.json()["department"]) == ("New P", None, "Risk Management")
-
-
-def test_emails_stay_unique(client, login):
-    admin = login("admin")
-    login("analyst")
-    r = client.put("/api/users/someone", headers=admin, json={"display_name": "S", "email": "alex.tan@datahub.local"})
-    assert r.status_code == 409
+    assert client.put("/api/users/new.person", headers=admin, json={"display_name": "New Person"}).status_code == 405
+    assert client.get("/api/users/ben", headers=admin).status_code == 404  # not signed in yet
+    login("ben")
+    assert client.get("/api/users/ben", headers=admin).json()["display_name"] == "Ben Lim"
 
 
 def test_deactivated_user_cannot_sign_in_and_their_sessions_end(client, login):
@@ -173,28 +165,40 @@ def test_inactive_users_are_hidden_unless_asked_for(client, login):
     admin = login("admin")
     login("analyst")
     client.post("/api/users/analyst/deactivate", headers=admin)
-    assert [u["lan_id"] for u in client.get("/api/users", headers=admin).json()] == ["admin"]
-    assert len(client.get("/api/users?include_inactive=true", headers=admin).json()) == 2
+    assert [u["lan_id"] for u in client.get("/api/users", headers=admin).json()["items"]] == ["admin"]
+    assert client.get("/api/users?include_inactive=true", headers=admin).json()["total"] == 2
+
+
+def test_users_are_paged_searched_and_sorted(client, login):
+    admin = login("admin")
+    for lan in ("analyst", "ben"):
+        login(lan)
+    page = client.get("/api/users?page_size=10&sort=name&dir=desc", headers=admin).json()
+    assert ([u["display_name"] for u in page["items"]], page["total"], page["page"]) == (["Portal Admin", "Ben Lim", "Alex Tan"], 3, 1)
+    assert [u["lan_id"] for u in client.get("/api/users?q=BE", headers=admin).json()["items"]] == ["ben"]  # LAN ID or name
+    assert [u["lan_id"] for u in client.get("/api/users?q=alex", headers=admin).json()["items"]] == ["analyst"]
+    assert client.get("/api/users?q=%25", headers=admin).json()["total"] == 0  # % is taken literally
+    assert client.get("/api/users?page=2&page_size=10", headers=admin).json()["items"] == []
+    assert client.get("/api/users?page_size=7", headers=admin).status_code == 422
+    assert client.get("/api/users?sort=password", headers=admin).status_code == 422
 
 
 def test_reactivated_user_gets_their_access_back(client, login):
     admin = login("admin")
     login("analyst")
-    root = next(s["root_node_id"] for s in client.get("/api/systems", headers=admin).json() if s["code"] == "ADMINISTRATION")
-    client.post(f"/api/nodes/{root}/grants", headers=admin, json={"lan_id": "analyst", "role": "ADMIN"})
+    client.put("/api/groups/ADMIN/members/analyst", headers=admin, json={"is_owner": False})
     client.post("/api/users/analyst/deactivate", headers=admin)
     assert not _is_admin("analyst")  # kept, but counts for nothing
     client.post("/api/users/analyst/reactivate", headers=admin)
     assert _is_admin("analyst")
-    assert [m["code"] for m in client.get("/api/me/access", headers=login("analyst")).json()["modules"]] == ["DOC_CHECKER", "ADMINISTRATION"]
+    assert [m["code"] for m in client.get("/api/me/access", headers=login("analyst")).json()["modules"]] == ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER", "ADMINISTRATION"]
 
 
 def test_you_cannot_deactivate_yourself_or_the_last_admin(client, login):
     admin = login("admin")
     assert client.post("/api/users/admin/deactivate", headers=admin).status_code == 409
     login("analyst")
-    root = next(s["root_node_id"] for s in client.get("/api/systems", headers=admin).json() if s["code"] == "ADMINISTRATION")
-    client.post(f"/api/nodes/{root}/grants", headers=admin, json={"lan_id": "analyst", "role": "ADMIN"})
+    client.put("/api/groups/ADMIN/members/analyst", headers=admin, json={"is_owner": False})
     analyst = login("analyst")
     assert client.post("/api/users/admin/deactivate", headers=analyst).status_code == 200  # analyst is still one
 
@@ -205,3 +209,30 @@ def test_users_are_never_deleted(client, login):
     with new_session() as db, pytest.raises(Exception):  # the database refuses it too while anything refers to them
         db.delete(db.query(User).filter_by(lan_id="admin").one())
         db.flush()
+
+
+
+def test_old_admin_grants_are_removed_at_start_up(client, login):
+    """A database from before the Admin group: ADMIN grants at the roots go (audited); individual
+    roles on single items stay."""
+    from app.audit.models import AuditEvent
+    from app.users.models import GrantSource, HierarchyNode, Role
+
+    admin = login("admin")
+    space = client.post("/api/spaces", headers=admin, json={"name": "Ops"}).json()
+    with new_session() as db:
+        root = access.root_node(db, "SPACES")
+        db.add(Role(system_code="SPACES", node_type="ROOT", code="ADMIN", name="Administrator", description=""))
+        db.flush()
+        db.add(NodeGrant(node_id=root.id, system_code="SPACES", node_type="ROOT", user_id=_user("admin").id,
+                         role_code="ADMIN", source=GrantSource.BOOTSTRAP))
+        db.commit()
+    init_db()
+    with new_session() as db:
+        assert db.query(NodeGrant).filter_by(role_code="ADMIN").count() == 0
+        assert db.query(Role).filter_by(code="ADMIN").count() == 0
+        removed = db.query(AuditEvent).filter_by(action="grant.removed").one()
+        assert (removed.details["user"], removed.details["reason"]) == ("admin", "admin_role_retired")
+        node = db.query(HierarchyNode).filter_by(name="Ops").one()
+        assert db.query(NodeGrant).filter_by(node_id=node.id, role_code="OWNER").count() == 1  # kept
+    assert client.get(f"/api/spaces/{space['id']}", headers=admin).status_code == 200

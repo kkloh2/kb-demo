@@ -4,6 +4,8 @@
         Yes when X is active and holds, on N itself, a role carrying P: granted to X, to a group
         X is a member of, or to EVERYONE. Nothing is inherited from parent nodes. Expired grants
         and deleted nodes count for nothing.
+        Administrators: an active member of the built-in Admin group also holds, at each system's
+        root, that system's admin_permissions (catalog.py). There is no ADMIN role to grant.
 
     Which systems appear in X's navigation panel?
         Those where X has "<system>.use" at the system's root.
@@ -12,13 +14,13 @@ Rules kept here, whatever the caller:
     - Granting a node below a system's root also grants USER at that root, if the user (or group)
       lacks it (source AUTO, audited as system.user.auto_granted). Removing the node grant later
       leaves the USER grant in place.
-    - Someone active must always hold ADMIN at the Administration root (enforce_admin_remains()).
+    - The Admin group must always keep an active member (enforce_admin_remains()).
 
 Roles' permissions come from catalog.py (in memory); the database is read for grants and group
 membership on every check, so a change applies to the very next request.
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from sqlalchemy import or_, select
@@ -47,6 +49,13 @@ def everyone_group(db: Session) -> UserGroup:
     group = db.scalar(select(UserGroup).where(UserGroup.kind == GroupKind.EVERYONE))
     if group is None:  # created by sync at start-up
         raise RuntimeError("The EVERYONE group is missing; was the catalogue synced?")
+    return group
+
+
+def admins_group(db: Session) -> UserGroup:
+    group = db.scalar(select(UserGroup).where(UserGroup.kind == GroupKind.ADMINS))
+    if group is None:  # created by sync at start-up
+        raise RuntimeError("The Admin group is missing; was the catalogue synced?")
     return group
 
 
@@ -102,8 +111,23 @@ def _permissions(grants: Iterable[NodeGrant]) -> frozenset[str]:
 # --------------------------------------------------------------------------- the check
 
 
+def is_admin(db: Session, user: User) -> bool:
+    """An active member of the built-in Admin group."""
+    if not user.active:
+        return False
+    return db.get(GroupMember, (admins_group(db).id, user.id)) is not None
+
+
+def _admin_roots(db: Session, user: User) -> dict[int, frozenset[str]]:
+    """For an administrator: each system's root node -> what they hold there. Otherwise empty."""
+    if not is_admin(db, user):
+        return {}
+    roots = db.scalars(select(HierarchyNode).where(HierarchyNode.node_type == catalog.ROOT)).all()
+    return {n.id: catalog.admin_permissions(n.system_code) for n in roots if catalog.admin_permissions(n.system_code)}
+
+
 def permissions_at(db: Session, user: User, node_id: int) -> frozenset[str]:
-    return _permissions(_live_grants(db, user, [node_id]))
+    return _permissions(_live_grants(db, user, [node_id])) | _admin_roots(db, user).get(node_id, frozenset())
 
 
 def can(db: Session, user: User, permission: str, node_id: int) -> bool:
@@ -118,14 +142,18 @@ class NodeAccess:
 
 
 def nodes_of(db: Session, user: User) -> list[NodeAccess]:
-    """Every node where the user holds a role, with the roles and permissions there."""
+    """Every node where the user holds a role, with the roles and permissions there (for an
+    administrator, each system's root too, with its admin permissions)."""
     by_node: dict[int, list[NodeGrant]] = {}
     for g in _live_grants(db, user):
         by_node.setdefault(g.node_id, []).append(g)
-    nodes = {n.id: n for n in db.scalars(select(HierarchyNode).where(HierarchyNode.id.in_(by_node)))}
+    admin = _admin_roots(db, user)
+    ids = set(by_node) | set(admin)
+    nodes = {n.id: n for n in db.scalars(select(HierarchyNode).where(HierarchyNode.id.in_(ids)))}
     return [
-        NodeAccess(nodes[nid], frozenset(g.role_code for g in grants), _permissions(grants))
-        for nid, grants in sorted(by_node.items())
+        NodeAccess(nodes[nid], frozenset(g.role_code for g in by_node.get(nid, [])),
+                   _permissions(by_node.get(nid, [])) | admin.get(nid, frozenset()))
+        for nid in sorted(ids)
     ]
 
 
@@ -137,6 +165,15 @@ class Module:
     node_id: int
 
 
+# system code -> (db, user) -> bool: a module that is shown only when this says so as well (e.g.
+# Approvals, only to people who can decide something). Registered in app.main.
+_shown_when: dict[str, Callable[[Session, User], bool]] = {}
+
+
+def show_module_when(system_code: str, test: Callable[[Session, User], bool]) -> None:
+    _shown_when[system_code] = test
+
+
 def modules_of(db: Session, user: User) -> list[Module]:
     """The systems for the user's navigation panel, in order."""
     systems = db.scalars(select(SourceSystem).where(SourceSystem.in_nav.is_(True))).all()
@@ -146,6 +183,7 @@ def modules_of(db: Session, user: User) -> list[Module]:
         Module(s.code, s.name, s.icon, roots[s.code].id)
         for s in systems
         if s.code in roots and catalog.use_permission(s.code) in held.get(roots[s.code].id, frozenset())
+        and (s.code not in _shown_when or _shown_when[s.code](db, user))
     ]
     order = {s.code: s.nav_order for s in systems}
     return sorted(out, key=lambda m: (order[m.code], m.code))
@@ -155,27 +193,13 @@ def modules_of(db: Session, user: User) -> list[Module]:
 
 
 def active_admin_ids(db: Session) -> set[int]:
-    """Active users holding ADMIN at the Administration root, directly or through a group."""
-    root = root_node(db, catalog.ADMIN_SYSTEM)
-    grants = db.scalars(
-        select(NodeGrant).where(
-            NodeGrant.node_id == root.id,
-            NodeGrant.role_code == catalog.ADMIN_ROLE,
-            or_(NodeGrant.expires_at.is_(None), NodeGrant.expires_at > utcnow()),
-        )
-    ).all()
-    user_ids = {g.user_id for g in grants if g.user_id is not None}
-    group_ids = {g.group_id for g in grants if g.group_id is not None}
-    active = select(User.id).where(User.status == UserStatus.ACTIVE)
-    if group_ids & {everyone_group(db).id}:
-        return set(db.scalars(active))
-    if group_ids:
-        user_ids |= set(db.scalars(select(GroupMember.user_id).where(GroupMember.group_id.in_(group_ids))))
-    return set(db.scalars(active.where(User.id.in_(user_ids))))
+    """The administrators: active members of the built-in Admin group."""
+    return set(db.scalars(select(GroupMember.user_id).join(User, User.id == GroupMember.user_id)
+                          .where(GroupMember.group_id == admins_group(db).id, User.status == UserStatus.ACTIVE)))
 
 
 def enforce_admin_remains(db: Session) -> None:
-    """Call after a change (before committing): refuse it if nobody active would hold ADMIN."""
+    """Call after a change (before committing): refuse it if the Admin group would have no active member."""
     db.flush()
     if not active_admin_ids(db):
         raise Conflict("Someone active must stay an administrator: this change would leave none.")

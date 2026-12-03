@@ -3,6 +3,7 @@
  * roles, grants and the audit trail. For the UI only: the server checks every request.
  */
 
+import { listQuery, type ListParams, type Page } from "./paging";
 import { api } from "./http";
 
 // --------------------------------------------------------------------------- me
@@ -49,13 +50,6 @@ export interface AdminUser {
   created_at: string;
 }
 
-export interface UserUpsert {
-  display_name: string;
-  email: string | null;
-  department: string;
-  title: string;
-}
-
 export interface Grant {
   id: number;
   node_id: number;
@@ -77,7 +71,7 @@ export interface Grant {
 export interface Group {
   code: string;
   name: string;
-  kind: "MANAGED" | "EVERYONE";
+  kind: "MANAGED" | "EVERYONE" | "ADMINS"; // ADMINS: the built-in Admin group (administrators of every system)
   description: string;
   member_count: number | null; // null for EVERYONE
   can_manage: boolean;
@@ -140,16 +134,14 @@ const json = (body: unknown) => JSON.stringify(body);
 
 export const myAccess = (t: string) => api<MyAccess>(t, "/me/access");
 
-export const listUsers = (t: string, includeInactive = false) =>
-  api<AdminUser[]>(t, `/users${includeInactive ? "?include_inactive=true" : ""}`);
-export const upsertUser = (t: string, lanId: string, body: UserUpsert) =>
-  api<AdminUser>(t, `/users/${seg(lanId)}`, { method: "PUT", body: json(body) });
+export const listUsers = (t: string, p: ListParams, includeInactive = false) =>
+  api<Page<AdminUser>>(t, `/users?${listQuery(p, { include_inactive: includeInactive })}`);
 export const deactivateUser = (t: string, lanId: string) =>
   api<AdminUser>(t, `/users/${seg(lanId)}/deactivate`, { method: "POST" });
 export const reactivateUser = (t: string, lanId: string) =>
   api<AdminUser>(t, `/users/${seg(lanId)}/reactivate`, { method: "POST" });
 
-export const listGroups = (t: string) => api<Group[]>(t, "/groups");
+export const listGroups = (t: string, p: ListParams) => api<Page<Group>>(t, `/groups?${listQuery(p)}`);
 export const getGroup = (t: string, code: string) => api<GroupDetail>(t, `/groups/${seg(code)}`);
 export const createGroup = (t: string, body: { name: string; code?: string; description: string; owners: string[] }) =>
   api<GroupDetail>(t, "/groups", { method: "POST", body: json(body) });
@@ -158,20 +150,46 @@ export const updateGroup = (t: string, code: string, body: { name?: string; desc
 export const deleteGroup = (t: string, code: string) => api<void>(t, `/groups/${seg(code)}`, { method: "DELETE" });
 export const setMember = (t: string, code: string, lanId: string, isOwner: boolean) =>
   api<GroupDetail>(t, `/groups/${seg(code)}/members/${seg(lanId)}`, { method: "PUT", body: json({ is_owner: isOwner }) });
+export interface MemberCandidate {
+  lan_id: string;
+  display_name: string;
+  department: string;
+}
+/** Active users who could be added to the group, a page at a time. */
+export const groupCandidates = (t: string, code: string, p: ListParams) =>
+  api<Page<MemberCandidate>>(t, `/groups/${seg(code)}/candidates?${listQuery(p)}`);
+/** Add several users as members: all of them, or none. */
+export const addMembers = (t: string, code: string, lanIds: string[]) =>
+  api<GroupDetail>(t, `/groups/${seg(code)}/members`, { method: "POST", body: json({ lan_ids: lanIds }) });
 export const removeMember = (t: string, code: string, lanId: string) =>
   api<void>(t, `/groups/${seg(code)}/members/${seg(lanId)}`, { method: "DELETE" });
 
 export const listSystems = (t: string) => api<SystemRow[]>(t, "/systems");
 export const listRoles = (t: string) => api<Catalog>(t, "/roles");
+
+/** Where someone's access comes from: their groups, and every grant that counts for them. */
+export interface UserGrant extends Grant {
+  via: string; // "direct", or the code of the group it comes through
+  via_name: string;
+  active: boolean; // false when expired or the user is inactive
+}
+export interface UserAccess {
+  user: AdminUser;
+  modules: string[];
+  groups: { code: string; name: string; is_owner: boolean }[];
+  grants: UserGrant[];
+}
+export const userAccess = (t: string, lanId: string) => api<UserAccess>(t, `/users/${seg(lanId)}/access`);
 export const listGrants = (t: string, nodeId: number) => api<Grant[]>(t, `/nodes/${nodeId}/grants`);
 export const addGrant = (t: string, nodeId: number, body: { lan_id?: string; group?: string; role: string }) =>
   api<Grant>(t, `/nodes/${nodeId}/grants`, { method: "POST", body: json(body) });
 export const removeGrant = (t: string, nodeId: number, grantId: number) =>
   api<void>(t, `/nodes/${nodeId}/grants/${grantId}`, { method: "DELETE" });
 
-export const listAudit = (t: string, filters: { lan_id?: string; action?: string; limit?: number } = {}) => {
-  const q = new URLSearchParams(
-    Object.entries(filters).filter(([, v]) => v !== undefined && v !== "") as [string, string][],
-  ).toString();
-  return api<AuditEvent[]>(t, `/audit${q ? `?${q}` : ""}`);
-};
+export interface AuditPage extends Page<AuditEvent> {
+  actions: string[]; // every action in the trail, for the filter
+}
+
+/** A page of the audit trail; q searches the actor's LAN ID. */
+export const listAudit = (t: string, p: ListParams, filters: { action?: string; lan_id?: string; node_id?: number } = {}) =>
+  api<AuditPage>(t, `/audit?${listQuery(p, filters)}`);

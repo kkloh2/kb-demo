@@ -1,10 +1,10 @@
 """HTTP to Microsoft: the sign-in (MSAL) and Microsoft Graph share one requests.Session.
 
-    DATAHUB_SHAREPOINT_PROXY       one proxy for every call, e.g. http://proxy.corp:8080 or
+    PORTAL_SHAREPOINT_PROXY       one proxy for every call, e.g. http://proxy.corp:8080 or
                                    http://user:password@proxy.corp:8080. Empty: no proxy.
-    DATAHUB_SHAREPOINT_CA_BUNDLE   a PEM file of trusted CA certificates, for a proxy that inspects
+    PORTAL_SHAREPOINT_CA_BUNDLE   a PEM file of trusted CA certificates, for a proxy that inspects
                                    HTTPS. Empty: the usual trusted certificates.
-    DATAHUB_GRAPH_TIMEOUT_SECONDS  connect and read timeout for each call.
+    PORTAL_GRAPH_TIMEOUT_SECONDS  connect and read timeout for each call.
 
 Only these settings decide the route: the session ignores HTTP_PROXY / HTTPS_PROXY / NO_PROXY and
 the other environment variables requests would otherwise read (trust_env = False).
@@ -82,7 +82,7 @@ def describe(e: requests.RequestException) -> str:
             text = f"the proxy {safe_proxy(proxy)} needs a valid user name and password (407)"
     elif isinstance(e, requests.exceptions.SSLError):
         text = ("the secure connection couldn't be verified; if the proxy inspects HTTPS, "
-                "set DATAHUB_SHAREPOINT_CA_BUNDLE to its CA certificate")
+                "set PORTAL_SHAREPOINT_CA_BUNDLE to its CA certificate")
     elif isinstance(e, requests.exceptions.Timeout):
         text = "it took too long to answer"
     elif isinstance(e, requests.exceptions.ConnectionError):

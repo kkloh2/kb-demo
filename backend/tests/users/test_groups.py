@@ -83,9 +83,10 @@ def test_people_see_only_their_groups(client, login):
     ben = login("ben")
     _new_group(client, admin)
     _new_group(client, admin, name="Head of Risk Office", owners=("ben",))
-    assert [g["code"] for g in client.get("/api/groups", headers=ben).json()] == ["EVERYONE", "HEAD_OF_RISK_OFFICE"]
+    assert [g["code"] for g in client.get("/api/groups", headers=ben).json()["items"]] == ["EVERYONE", "HEAD_OF_RISK_OFFICE"]
     assert client.get("/api/groups/risk_managers", headers=ben).status_code == 404
-    assert len(client.get("/api/groups", headers=admin).json()) == 3
+    every = client.get("/api/groups", headers=admin).json()
+    assert every["total"] == 4 and [g["code"] for g in every["items"]][:2] == ["EVERYONE", "ADMIN"]  # built in first
 
 
 def test_everyone_is_built_in(client, login):
@@ -100,10 +101,29 @@ def test_deleting_a_group_removes_its_grants_and_audits_them(client, login):
     admin = login("admin")
     login("analyst")
     _new_group(client, admin)
-    root = next(s["root_node_id"] for s in client.get("/api/systems", headers=admin).json() if s["code"] == "ADMINISTRATION")
-    client.post(f"/api/nodes/{root}/grants", headers=admin, json={"group": "RISK_MANAGERS", "role": "ADMIN"})
+    space = client.post("/api/spaces", headers=admin, json={"name": "Ops"}).json()
+    assert client.post(f"/api/spaces/{space['id']}/members", headers=admin,
+                       json={"people": [{"group": "RISK_MANAGERS"}], "roles": ["VIEWER"]}).status_code == 201
     assert client.delete("/api/groups/risk_managers", headers=admin).status_code == 204
-    assert [g["principal"] for g in client.get(f"/api/nodes/{root}/grants", headers=admin).json()] == ["admin"]
+    members = client.get(f"/api/spaces/{space['id']}/members", headers=admin).json()["items"]
+    assert [m["principal"] for m in members] == ["admin"]  # the group's grant went with it
     with new_session() as db:
-        removed = db.query(AuditEvent).filter_by(action="grant.removed").one()
-        assert removed.details["group_name"] == "Risk Managers" and removed.details["reason"] == "group_deleted"
+        removed = db.query(AuditEvent).filter_by(action="grant.removed").all()  # VIEWER, and the automatic USER
+        assert sorted(e.details["role"] for e in removed) == ["USER", "VIEWER"]
+        assert all(e.details["group_name"] == "Risk Managers" and e.details["reason"] == "group_deleted" for e in removed)
+
+
+def test_several_members_are_added_at_once_all_or_none(client, login):
+    admin = login("admin")
+    analyst = login("analyst")
+    login("ben")
+    candidates = client.get("/api/groups/admin/candidates?q=", headers=admin).json()
+    assert {"analyst", "ben"} <= {c["lan_id"] for c in candidates["items"]}
+    assert "admin" not in {c["lan_id"] for c in candidates["items"]}  # already in it
+    r = client.post("/api/groups/admin/members", headers=admin, json={"lan_ids": ["ben", "admin"]})
+    assert r.status_code == 409 and "already in" in r.json()["detail"]  # admin is in it: nothing added
+    assert "ben" not in {m["lan_id"] for m in client.get("/api/groups/admin", headers=admin).json()["members"]}
+    r = client.post("/api/groups/admin/members", headers=admin, json={"lan_ids": ["ben", "analyst"]})
+    assert r.status_code == 200 and {"admin", "ben", "analyst"} <= {m["lan_id"] for m in r.json()["members"]}
+    assert client.post("/api/groups/everyone/members", headers=admin, json={"lan_ids": ["ben"]}).status_code == 409
+    assert client.get("/api/groups/admin/candidates", headers=analyst).status_code == 200  # an administrator now

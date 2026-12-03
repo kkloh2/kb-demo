@@ -10,12 +10,12 @@ DEV_JWT_SECRET = "dev-only-secret-change-me-32-bytes-min"
 
 
 class Settings(BaseSettings):
-    """All settings can be overridden with DATAHUB_* environment variables or backend/.env."""
+    """All settings can be overridden with PORTAL_* environment variables or backend/.env."""
 
     # backend/.env, wherever the server is started from
-    model_config = SettingsConfigDict(env_prefix="DATAHUB_", env_file=BACKEND_DIR / ".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="PORTAL_", env_file=BACKEND_DIR / ".env", extra="ignore")
 
-    app_name: str = "Data Hub API"
+    app_name: str = "Enterprise Data & Knowledge Portal API"
     environment: Literal["development", "test", "production"] = "development"
 
     # Database (SQLite for the demo; any SQLAlchemy URL works)
@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 60
 
     # Sign-in directory (see app/auth/ldap.py). Password policy and account lockout are the
-    # directory's job, not Data Hub's.
+    # directory's job, not Enterprise Data & Knowledge Portal's.
     #   "yaml": a local file stands in for the directory (demo and tests)
     #   "ldap": a real LDAP / Active Directory server, through ldap3
     directory: Literal["yaml", "ldap"] = "yaml"
@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     ldap_search_base: str = ""  # e.g. "DC=corp,DC=example,DC=com"
     ldap_search_filter: str = "(sAMAccountName={lan_id})"  # {lan_id} is escaped
     ldap_timeout_seconds: int = 5
-    # Directory attribute holding each detail Data Hub keeps (Active Directory names by default).
+    # Directory attribute holding each detail Enterprise Data & Knowledge Portal keeps (Active Directory names by default).
     ldap_attribute_display_name: str = "displayName"
     ldap_attribute_email: str = "mail"
     ldap_attribute_department: str = "department"
@@ -68,7 +68,7 @@ class Settings(BaseSettings):
     knowledge_base_staging_roots: list[str] = []
     knowledge_base_storage_roots: list[str] = []
     # Copying staging to storage is a separate step: "manual" (an external job or an operator runs
-    # it) or "after_sync" (Data Hub runs it after each successful sync). Placeholders for now.
+    # it) or "after_sync" (Enterprise Data & Knowledge Portal runs it after each successful sync). Placeholders for now.
     knowledge_base_copy_mode: Literal["manual", "after_sync"] = "manual"
     # Where the in-app file viewer reads: "staging" (local) or "storage" (storage base + path).
     knowledge_base_view_from: Literal["staging", "storage"] = "staging"
@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     s3_region: str = ""
     hdfs_user: str = ""
     graph_base_url: str = "https://graph.microsoft.com/v1.0"
-    # SharePoint access: Data Hub signs in to Microsoft Graph as an app with a certificate
+    # SharePoint access: Enterprise Data & Knowledge Portal signs in to Microsoft Graph as an app with a certificate
     # (msal.ConfidentialClientApplication; see app/knowledge_bases/token.py).
     sharepoint_tenant_id: str = ""
     sharepoint_client_id: str = ""  # the app registration's application (client) id
@@ -97,6 +97,12 @@ class Settings(BaseSettings):
     knowledge_base_scheduler: bool = True  # run the DAILY syncs in the background
     knowledge_base_timezone: str = "Asia/Singapore"  # the clock a daily sync's time and days are read on
     knowledge_base_sync_inline: bool = False  # tests: run syncs inside the request instead of a thread
+    # Spaces (app/spaces): uploaded documents are kept on local disk under spaces_dir.
+    spaces_dir: Path | None = None  # default backend/data/spaces
+    spaces_max_upload_mb: int = 25  # per file
+    spaces_max_files_per_upload: int = 200
+    spaces_allowed_extensions: list[str] = [".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".csv",
+                                            ".txt", ".md"]
     # Document checker (app/doc_checker): scores how AI-friendly a PDF or PowerPoint file is. Each
     # check runs in its own process, a few at a time, in the background.
     doc_checker_dir: Path | None = None  # uploads wait here until checked; default backend/data/doc-checker
@@ -112,8 +118,8 @@ class Settings(BaseSettings):
             self.jwt_secret == DEV_JWT_SECRET or len(self.jwt_secret) < 32
         ):
             raise ValueError(
-                "DATAHUB_JWT_SECRET must be set to a random value of at least 32 characters "
-                "when DATAHUB_ENVIRONMENT=production."
+                "PORTAL_JWT_SECRET must be set to a random value of at least 32 characters "
+                "when PORTAL_ENVIRONMENT=production."
             )
         return self
 
@@ -123,14 +129,14 @@ class Settings(BaseSettings):
             return self
         missing = [name for name in ("ldap_server_url", "ldap_search_base") if not getattr(self, name)]
         if missing:
-            raise ValueError(f"DATAHUB_DIRECTORY=ldap needs {', '.join('DATAHUB_' + m.upper() for m in missing)}.")
+            raise ValueError(f"PORTAL_DIRECTORY=ldap needs {', '.join('PORTAL_' + m.upper() for m in missing)}.")
         if "{lan_id}" not in self.ldap_bind_format or "{lan_id}" not in self.ldap_search_filter:
-            raise ValueError("DATAHUB_LDAP_BIND_FORMAT and DATAHUB_LDAP_SEARCH_FILTER must contain {lan_id}.")
+            raise ValueError("PORTAL_LDAP_BIND_FORMAT and PORTAL_LDAP_SEARCH_FILTER must contain {lan_id}.")
         plain = self.ldap_server_url.lower().startswith("ldap://") and not self.ldap_start_tls
         if plain and self.environment == "production":
             raise ValueError(
-                "Passwords would cross the network unencrypted: use an ldaps:// DATAHUB_LDAP_SERVER_URL "
-                "or set DATAHUB_LDAP_START_TLS=true."
+                "Passwords would cross the network unencrypted: use an ldaps:// PORTAL_LDAP_SERVER_URL "
+                "or set PORTAL_LDAP_START_TLS=true."
             )
         return self
 

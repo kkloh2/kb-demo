@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/http";
-import { deleteKb, getKb, listKbs, syncKb, type Kb, type KbList as KbListData, type KbDetail as KbFull } from "../../api/knowledgeBases";
+import { deleteKb, getKb, syncKb, type Kb, type KbList as KbListData, type KbDetail as KbFull } from "../../api/knowledgeBases";
 import { Confirm, info, success, warn, type Message } from "../../components/common";
 import { TrashIcon } from "../../components/Icons";
 import { Modal } from "../../components/Modal";
@@ -15,9 +15,10 @@ type View = { name: "list" } | { name: "detail"; id: string };
 const POLL_MS = 3000;
 
 /** The Knowledge bases module: the list, a new knowledge base, and one knowledge base. */
-export function KnowledgeBasesPage({ token, onSessionEnded }: ModulePageProps) {
-  const [view, setView] = useState<View>({ name: "list" });
-  const [list, setList] = useState<KbListData | null>(null);
+export function KnowledgeBasesPage({ token, onSessionEnded, openItemId }: ModulePageProps) {
+  const [view, setView] = useState<View>(openItemId ? { name: "detail", id: openItemId } : { name: "list" });
+  const [list, setList] = useState<KbListData | null>(null); // the latest page the list loaded (for can_create, roots ...)
+  const [refresh, setRefresh] = useState(0); // bumped to load the list again
   const [detail, setDetail] = useState<KbFull | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
@@ -31,7 +32,7 @@ export function KnowledgeBasesPage({ token, onSessionEnded }: ModulePageProps) {
     else setError(err instanceof Error ? err.message : "Something went wrong.");
   }, []);
 
-  const loadList = useCallback(() => listKbs(token).then((l) => { setList(l); setError(null); }).catch(fail), [token, fail]);
+  const loadList = useCallback(() => setRefresh((n) => n + 1), []);
   const loadDetail = useCallback(
     (id: string) =>
       getKb(token, id)
@@ -53,7 +54,7 @@ export function KnowledgeBasesPage({ token, onSessionEnded }: ModulePageProps) {
   // While something is syncing, keep the page current.
   const busy =
     view.name === "list"
-      ? !!list?.items.some((k) => k.running || k.sync_status === "SYNCING")
+      ? false // the list polls by itself while something syncs
       : view.name === "detail" && !!detail && (detail.running || detail.sync_status === "SYNCING");
   useEffect(() => {
     if (!busy) return;
@@ -106,8 +107,10 @@ export function KnowledgeBasesPage({ token, onSessionEnded }: ModulePageProps) {
   } else {
     page = (
       <KbList
-        items={list?.items ?? null}
-        canCreate={!!list?.can_create}
+        token={token}
+        refresh={refresh}
+        onError={fail}
+        onLoaded={(l) => { setList(l); setError(null); }}
         error={error}
         notice={notice}
         onClearNotice={() => setNotice(null)}
@@ -144,7 +147,7 @@ export function KnowledgeBasesPage({ token, onSessionEnded }: ModulePageProps) {
           <Confirm
             message={
               <>
-                Delete <strong>{deleting.name}</strong>? Its synced copies are removed from Data Hub. Nothing changes in
+                Delete <strong>{deleting.name}</strong>? Its synced copies are removed from Enterprise Data & Knowledge Portal. Nothing changes in
                 SharePoint.
               </>
             }

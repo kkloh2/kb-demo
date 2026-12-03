@@ -4,7 +4,7 @@ import { SortHeader, useSort } from "../../components/Sort";
 import type { AdminTabProps } from "../AdminPage";
 import { ErrorMessage, useErrors } from "../../components/common";
 
-const LEVEL: Record<string, string> = { ROOT: "System" };
+const LEVEL: Record<string, string> = { ROOT: "SYSTEM" }; // the root level; others show their node type
 
 /** The role catalogue: defined in code, read-only here. */
 export function RolesTab({ token, onSessionEnded }: AdminTabProps) {
@@ -25,14 +25,7 @@ export function RolesTab({ token, onSessionEnded }: AdminTabProps) {
   );
 
   return (
-    <section className="panel" aria-labelledby="roles-title">
-      <div className="panel__head">
-        <div>
-          <h2 id="roles-title" className="panel__title">
-            Roles
-          </h2>
-        </div>
-      </div>
+    <section className="panel" aria-label="Roles">
 
       {error ? (
         <ErrorMessage>{error}</ErrorMessage>
@@ -41,15 +34,15 @@ export function RolesTab({ token, onSessionEnded }: AdminTabProps) {
       ) : (
         <table className="data-table data-table--wrap">
           <colgroup>
-            <col style={{ width: "20%" }} />
-            <col style={{ width: "16%" }} />
+            <col style={{ width: "18%" }} />
+            <col style={{ width: "18%" }} />
             <col style={{ width: "28%" }} />
             <col />
           </colgroup>
           <thead>
             <tr>
-              <SortHeader label="Role" sortKey="role" sort={sort} onSort={toggle} />
               <SortHeader label="Held on" sortKey="held" sort={sort} onSort={toggle} />
+              <SortHeader label="Role" sortKey="role" sort={sort} onSort={toggle} />
               <SortHeader label="Description" sort={sort} onSort={toggle} />
               <SortHeader label="Permissions" sort={sort} onSort={toggle} />
             </tr>
@@ -59,13 +52,15 @@ export function RolesTab({ token, onSessionEnded }: AdminTabProps) {
               <tr key={`${r.system}/${r.node_type}/${r.code}`}>
                 <td>
                   <div className="person">
-                    <span className="person__name">{r.name}</span>
-                    <span className="person__id">{r.code}</span>
+                    <span className="person__name">{r.system}</span>
+                    <span className="person__id">{LEVEL[r.node_type] ?? r.node_type}</span>
                   </div>
                 </td>
                 <td>
-                  {r.system}
-                  <div className="person__id">{LEVEL[r.node_type] ?? r.node_type}</div>
+                  <div className="person">
+                    <span className="person__name">{r.name}</span>
+                    <span className="person__id">{r.code}</span>
+                  </div>
                 </td>
                 <td className="muted">{r.description}</td>
                 <td>
