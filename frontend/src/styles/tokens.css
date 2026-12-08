@@ -418,7 +418,7 @@ a:focus-visible {
       main command (.btn-primary) on the right. Then the filter .toolbar, then the table or
       form. Form actions go in .panel__footer at the bottom, right-aligned. Panels stacked in
       one tab are separated by a 24px gap, never touching.
-   4. Module list pages read the same: page title = the module ("Knowledge bases",
+   4. Module list pages read the same: page title = the module ("Knowledge Bases",
       "Administration"). A panel that is the only one on its page or tab has no title when it
       would only repeat the page or tab name ("Manage users" under the Users tab, "Manage
       spaces" under Spaces): it starts with its .toolbar, and its main command goes at the

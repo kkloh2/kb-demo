@@ -51,7 +51,7 @@ export function KbList({ token, refresh, error, notice, onClearNotice, onError, 
   return (
     <div className="page">
       <div className="page-head">
-        <h1 className="page__title">Knowledge bases</h1>
+        <h1 className="page__title">Knowledge Bases</h1>
       </div>
 
       <ul className="stats" aria-label="Summary">
@@ -72,7 +72,7 @@ export function KbList({ token, refresh, error, notice, onClearNotice, onError, 
           <span className="stat__label">Up to date</span>
         </li>
       </ul>
-      <section className="panel" aria-label="Knowledge bases">
+      <section className="panel" aria-label="Knowledge Bases">
         <Alert tone={notice?.tone} onClose={onClearNotice}>{notice?.text}</Alert>
 
         <div className="toolbar">

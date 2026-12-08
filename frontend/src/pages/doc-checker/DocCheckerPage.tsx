@@ -95,7 +95,7 @@ export function DocCheckerPage({ token, onSessionEnded }: ModulePageProps) {
   return (
     <div className="page">
       <div className="page-head">
-        <h1 className="page__title">Document checker</h1>
+        <h1 className="page__title">Document Checker</h1>
       </div>
 
       <section className="panel" aria-label="Checks">

@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { myAccess, type Module, type MyAccess } from "../api/access";
 import type { User } from "../api/auth";
 import { ApiError } from "../api/http";
-import { ApprovalsIcon, BookIcon, DocCheckIcon, ModuleIcon, SettingsIcon, SpacesIcon } from "../components/Icons";
+import { ApprovalsIcon, BookIcon, DocCheckIcon, ModuleIcon, SettingsIcon, ShieldIcon, SpacesIcon } from "../components/Icons";
 import { Sidebar, type NavItem } from "../components/Sidebar";
 import { AdminPage } from "../pages/AdminPage";
 import { ApprovalsPage } from "../pages/approvals/ApprovalsPage";
@@ -22,6 +22,32 @@ const ICONS: Record<string, ReactNode> = {
   spaces: <SpacesIcon />,
   approvals: <ApprovalsIcon />,
 };
+
+/** Modules listed together under one heading in the navigation panel (only the heading has an icon).
+ *  The group sits where its first module would; modules the person can't open are left out, and a
+ *  group with none is left out. */
+const NAV_GROUPS = [
+  { key: "KNOWLEDGE_PRODUCT_FACTORY", label: "Knowledge Product Factory", icon: <BookIcon />,
+    codes: ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"] },
+  { key: "GOVERNANCE", label: "Governance", icon: <ShieldIcon />, codes: ["ADMINISTRATION", "APPROVALS"] },
+];
+
+function navItems(modules: Module[]): NavItem[] {
+  const out: NavItem[] = [];
+  for (const m of modules) {
+    const group = NAV_GROUPS.find((g) => g.codes.includes(m.code));
+    if (!group) {
+      out.push({ key: m.code, label: m.name, icon: ICONS[m.icon] ?? <ModuleIcon /> });
+    } else if (!out.some((i) => i.key === group.key)) {
+      const children = group.codes.flatMap((code) => {
+        const c = modules.find((x) => x.code === code);
+        return c ? [{ key: c.code, label: c.name }] : [];
+      });
+      out.push({ key: group.key, label: group.label, icon: group.icon, children });
+    }
+  }
+  return out;
+}
 
 export interface ModulePageProps {
   token: string;
@@ -98,11 +124,7 @@ export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
     });
   }
 
-  const items: NavItem[] = (access?.modules ?? []).map((m) => ({
-    key: m.code,
-    label: m.name,
-    icon: ICONS[m.icon] ?? <ModuleIcon />,
-  }));
+  const items = navItems(access?.modules ?? []);
   const module = access?.modules.find((m) => m.code === active);
 
   let page: ReactNode = null;

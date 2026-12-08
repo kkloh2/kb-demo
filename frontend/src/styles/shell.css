@@ -14,7 +14,7 @@
 .sidebar {
   display: flex;
   flex-direction: column;
-  width: 248px;
+  width: 304px; /* fits "Knowledge Product Factory" and its chevron */
   min-height: 0;
   transition: width 0.2s ease;
   border-right: 1px solid var(--border);
@@ -111,6 +111,50 @@
   flex: none;
   width: var(--icon-lg);
   height: var(--icon-lg);
+}
+
+/* ---------- Groups: a heading with the icon, its modules under it (no icons), the labels lined up
+   with the heading's label ---------- */
+.nav-list--sub {
+  margin-top: 2px;
+}
+
+.nav-list--sub[hidden] {
+  display: none;
+}
+
+.nav-item--child {
+  padding-left: calc(var(--sp-3) + var(--icon-lg) + var(--sp-3));
+}
+
+.nav-item__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nav-item__chevron {
+  display: grid;
+  flex: none;
+  margin-left: auto;
+  color: var(--text-muted);
+  transform: rotate(-90deg);
+  transition: transform 0.15s;
+}
+
+.nav-item__chevron[data-open] {
+  transform: none;
+}
+
+.nav-item__chevron svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+/* The group is closed (or the panel collapsed) while one of its modules is open: mark the heading. */
+.nav-item--holds-current {
+  background: var(--brand-red-050);
+  color: var(--brand-red-600);
 }
 
 .icon-btn {
@@ -347,6 +391,10 @@
 }
 
 /* Keep the label for screen readers (no tooltips, see TOOLTIPS in tokens.css). */
+.sidebar--collapsed .nav-item__chevron {
+  display: none;
+}
+
 .sidebar--collapsed .nav-item__label,
 .sidebar--collapsed .user__info {
   position: absolute;

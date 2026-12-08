@@ -108,19 +108,19 @@ SYSTEMS: list[SystemDef] = [
     ),
     SystemDef(
         code=SystemCode.KNOWLEDGE_BASES,
-        name="Knowledge bases",
+        name="Knowledge Bases",
         icon="book",
         nav_order=20,
         levels={ROOT: None, "KNOWLEDGE_BASE": ROOT},
         permissions={
-            P.KB_USE: "Open Knowledge bases",
+            P.KB_USE: "Open Knowledge Bases",
             P.KB_CREATE: "Create knowledge bases",
             P.KB_VIEW: "View a knowledge base: its items and sync history",
             P.KB_MANAGE: "Change, sync and delete a knowledge base",
         },
         roles={
             ROOT: (
-                RoleDef("USER", "User", "Can open Knowledge bases and see the ones shared with them.", (P.KB_USE,)),
+                RoleDef("USER", "User", "Can open Knowledge Bases and see the ones shared with them.", (P.KB_USE,)),
             ),
             "KNOWLEDGE_BASE": (
                 RoleDef("OWNER", "Owner", "Changes, syncs and deletes the knowledge base. Its creator is one.",
@@ -166,7 +166,7 @@ SYSTEMS: list[SystemDef] = [
     ),
     SystemDef(
         code=SystemCode.DOC_CHECKER,
-        name="Document checker",
+        name="Document Checker",
         icon="doc-check",
         nav_order=30,
         levels={ROOT: None},

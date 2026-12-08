@@ -28,6 +28,14 @@ export const ModuleIcon = () => (
   </svg>
 );
 
+/** Governance: a shield with a tick. */
+export const ShieldIcon = () => (
+  <svg {...base}>
+    <path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z" />
+    <path d="M9 12l2 2 4-4" />
+  </svg>
+);
+
 export const SettingsIcon = () => (
   <svg {...base}>
     <circle cx="12" cy="12" r="3" />

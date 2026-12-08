@@ -1,13 +1,15 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { User } from "../api/auth";
-import { PanelIcon } from "./Icons";
+import { ChevronIcon, PanelIcon } from "./Icons";
 import { UserMenu } from "./UserMenu";
 
-/** A module in the navigation panel (from GET /api/me/access). */
+/** A module in the navigation panel (from GET /api/me/access), or a group of modules: a group has
+ *  the icon, its modules are listed under it without one. */
 export interface NavItem {
   key: string;
   label: string;
-  icon: ReactNode;
+  icon?: ReactNode;
+  children?: NavItem[];
 }
 
 interface Props {
@@ -54,19 +56,16 @@ export function Sidebar({ user, items, active, collapsed, onToggle, onNavigate, 
 
       <nav className="sidebar__nav" aria-label="Main">
         <ul className="nav-list">
-          {items.map((item) => (
-            <li key={item.key}>
-              <button
-                type="button"
-                className="nav-item"
-                aria-current={item.key === active ? "page" : undefined}
-                onClick={() => onNavigate(item.key)}
-              >
-                {item.icon}
-                <span className="nav-item__label">{item.label}</span>
-              </button>
-            </li>
-          ))}
+          {items.map((item) =>
+            item.children ? (
+              <NavGroup key={item.key} group={item} active={active} collapsed={collapsed}
+                onExpandSidebar={onToggle} onNavigate={onNavigate} />
+            ) : (
+              <li key={item.key}>
+                <NavButton item={item} current={item.key === active} onClick={() => onNavigate(item.key)} />
+              </li>
+            ),
+          )}
         </ul>
       </nav>
 
@@ -74,5 +73,56 @@ export function Sidebar({ user, items, active, collapsed, onToggle, onNavigate, 
         <UserMenu user={user} collapsed={collapsed} onSignOut={onSignOut} />
       </div>
     </aside>
+  );
+}
+
+function NavButton({ item, current, onClick }: { item: NavItem; current: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className={`nav-item${item.icon ? "" : " nav-item--child"}`}
+      aria-current={current ? "page" : undefined} onClick={onClick}>
+      {item.icon}
+      <span className="nav-item__label">{item.label}</span>
+    </button>
+  );
+}
+
+/** A group heading (icon, label, chevron) that shows or hides its modules. In the collapsed panel only
+ *  its icon shows; clicking it opens the panel with the group's modules showing. */
+function NavGroup({ group, active, collapsed, onExpandSidebar, onNavigate }: {
+  group: NavItem;
+  active: string | null;
+  collapsed: boolean;
+  onExpandSidebar: () => void;
+  onNavigate: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(true);
+  const children = group.children ?? [];
+  const holdsActive = children.some((c) => c.key === active);
+  const listId = `nav-group-${group.key}`;
+  const shown = open && !collapsed;
+  return (
+    <li>
+      <button type="button" className={`nav-item nav-item--group${holdsActive && !shown ? " nav-item--holds-current" : ""}`}
+        aria-expanded={shown} aria-controls={listId}
+        onClick={() => {
+          if (collapsed) {
+            setOpen(true);
+            onExpandSidebar();
+          } else setOpen((o) => !o);
+        }}>
+        {group.icon}
+        <span className="nav-item__label">{group.label}</span>
+        <span className="nav-item__chevron" data-open={shown || undefined}>
+          <ChevronIcon dir="down" />
+        </span>
+      </button>
+      <ul id={listId} className="nav-list nav-list--sub" hidden={!shown}>
+        {children.map((c) => (
+          <li key={c.key}>
+            <NavButton item={c} current={c.key === active} onClick={() => onNavigate(c.key)} />
+          </li>
+        ))}
+      </ul>
+    </li>
   );
 }
