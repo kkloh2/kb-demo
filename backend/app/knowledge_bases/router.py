@@ -1,10 +1,11 @@
 """Knowledge base endpoints.
 
     GET    /api/knowledge-bases                       knowledge_bases.use (root)    a page of the ones you can see, with stats
+    GET    /api/knowledge-bases/new-id                knowledge_bases.create (root) an id for a new one, and its default paths
     POST   /api/knowledge-bases/resolve               knowledge_bases.create (root) the library a link points to
     GET    /api/knowledge-bases/preview               knowledge_bases.create (root) a library's name and top level (?drive_id)
     GET    /api/knowledge-bases/browse                knowledge_bases.create (root) one page of a folder (?drive_id&item_id[&cursor])
-    POST   /api/knowledge-bases                       knowledge_bases.create (root) create (multipart: "data" = the
+    POST   /api/knowledge-bases                       knowledge_bases.create (root) create with the id from new-id (multipart: "data" = the
                                                                                  settings as JSON, "approvals" = evidence files)
     GET    /api/knowledge-bases/{id}                  knowledge_bases.view          details and the selection
     GET    /api/knowledge-bases/{id}/browse           knowledge_bases.manage        one page of a folder (?item_id[&cursor])
@@ -48,7 +49,7 @@ from app.auth.dependencies import CurrentUser
 from app.core.config import get_settings
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.paging import Col, Page, Paging, contains, page_list, page_of, page_query, search_any
-from app.db.base import utcnow
+from app.db.base import utcnow, uuid7
 from app.db.session import Db
 from app.knowledge_bases import approvals, members, service, source, sync
 from app.knowledge_bases import storage
@@ -60,6 +61,7 @@ from app.knowledge_bases.schemas import (
     MemberOut,
     MemberPageOut,
     MemberPatch,
+    NewKbOut,
     BrowsePageOut,
     EntryOut,
     ItemOut,
@@ -177,6 +179,17 @@ def resolve_library(body: ResolveIn) -> LibraryOut:
                       site_name=lib.site_name, web_url=lib.web_url)
 
 
+@router.get("/new-id", response_model=NewKbOut, responses=DENIED)
+@Can(P.KB_CREATE, at=ROOT)
+def new_kb_id() -> NewKbOut:
+    """An id for the knowledge base being created (UUIDv7, like the others), and the staging path and
+    storage location it gets by default (each first root + the id). Nothing is stored: creating it
+    with this id (KbIn.id, required) is what takes it."""
+    kb_id = uuid7()
+    staging, base = storage.default_paths(kb_id)
+    return NewKbOut(id=kb_id, staging_path=staging, storage_base=base)
+
+
 @router.get("/preview", response_model=PreviewOut, responses=DENIED)
 @Can(P.KB_CREATE, at=ROOT)
 def preview_library(drive_id: Annotated[str, Query(min_length=1)]) -> PreviewOut:
@@ -204,7 +217,7 @@ def create_kb(db: Db, p: CurrentUser, response: Response, data: Annotated[str, F
         raise RequestValidationError(e.errors(include_url=False, include_context=False)) from None
     me = users.actor(db, p.lan_id)
     evidence = approvals.read_uploads([(f.filename or "", f.file) for f in approval_files or []])
-    kb = service.create(db, me, name=body.name, description=body.description, library_url=body.library_url,
+    kb = service.create(db, me, kb_id=body.id, name=body.name, description=body.description, library_url=body.library_url,
                         schedule=body.sync_schedule, max_file_mb=body.max_file_mb, scope=_scope(body.scope),
                         sync_time=body.sync_time, sync_days=body.sync_days,
                         staging_path=body.staging_path, storage_base=body.storage_base, approval_files=evidence)

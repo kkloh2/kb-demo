@@ -246,14 +246,34 @@
 }
 
 /* ---------- Modal ---------- */
+/* Every pop-up stays inside the window: the title bar and the buttons always show, and the body
+   between them scrolls when there's more than fits (e.g. a long list of picked files). */
 .modal {
   width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-surface);
   box-shadow: 0 24px 64px rgba(16, 24, 40, 0.24);
   color: var(--text-primary);
+}
+
+.modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.modal > form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.modal__header,
+.modal__footer {
+  flex: none;
 }
 
 .modal::backdrop {
@@ -275,7 +295,9 @@
 }
 
 .modal__body {
+  min-height: 0;
   padding: var(--sp-6);
+  overflow: auto;
 }
 
 /* Tabs inside a pop-up (e.g. Review), with their panel below. */
@@ -856,8 +878,8 @@
   border-color: var(--danger);
 }
 
-/* ---------- Large pop-up: wide; as tall as its content, up to the screen (then the body scrolls
-   inside). No empty space under a short list. ---------- */
+/* ---------- Large pop-up: wide; as tall as its content, up to 780px (then the body scrolls inside,
+   as in every pop-up). No empty space under a short list. ---------- */
 .modal--large {
   width: min(1080px, calc(100vw - 48px));
   max-height: min(780px, calc(100vh - 48px));
@@ -868,24 +890,16 @@
   height: min(780px, calc(100vh - 48px));
 }
 
-.modal--large[open] {
-  display: flex;
-  flex-direction: column;
-}
-
-.modal--large > form {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
 .modal--large .modal__body {
   display: flex;
   flex: 1;
   flex-direction: column;
-  min-height: 0;
-  overflow: auto;
+}
+
+/* Its body's sections keep their own height and the body scrolls; only a section made to fill the
+   body (flex: 1, e.g. the folder picker) shares out the space. */
+:where(.modal--large .modal__body) > * {
+  flex-shrink: 0;
 }
 
 /* A text button that opens something (a folder name in a list). */

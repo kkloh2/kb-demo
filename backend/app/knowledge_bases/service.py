@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import service as audit
 from app.core.errors import Conflict, InvalidRequest, NotFound
-from app.db.base import utcnow, uuid7
+from app.db.base import utcnow
 from app.knowledge_bases import approvals, source, storage, sync
 from app.knowledge_bases.graph import Graph, GraphError, Library, clean_library_url
 from app.knowledge_bases.models import KbItem, KbScope, KbStatus, KbSyncRun, KnowledgeBase, Schedule
@@ -145,15 +145,19 @@ def _set_scope(db: Session, kb_id: uuid.UUID, scope: list[ScopeEntry]) -> None:
     db.add_all(KbScope(kb_id=kb_id, item_id=s.item_id, kind=s.kind, mode=s.mode, path=s.path) for s in scope)
 
 
-def create(db: Session, by: User, *, name: str, description: str, library_url: str, schedule: str,
+def create(db: Session, by: User, *, kb_id: uuid.UUID, name: str, description: str, library_url: str, schedule: str,
            max_file_mb: int, scope: list[ScopeEntry], sync_time: str = "02:00",
            sync_days: list[int] | None = None, staging_path: str | None = None, storage_base: str | None = None,
            approval_files: list[approvals.Upload] | None = None, graph: Graph | None = None) -> KnowledgeBase:
-    """Create it, with its approval evidence (at least one file, required)."""
+    """Create it, with its approval evidence (at least one file, required). `kb_id`: the id shown while
+    creating it (GET /new-id), a UUIDv7 not taken yet."""
     if not approval_files:
         raise InvalidRequest("Upload the approval evidence: at least one file.")
     scope = _clean(name, schedule, max_file_mb, scope)
-    kb_id = uuid7()
+    if kb_id.version != 7:
+        raise InvalidRequest("That isn't a knowledge base id: start again to get a new one.")
+    elif db.get(KnowledgeBase, kb_id) is not None:
+        raise Conflict("A knowledge base with that id already exists: start again to get a new one.")
     staging, base = _paths(db, kb_id, staging_path, storage_base)
     library = resolve(library_url, graph)
     _check_root(scope, library.root_item_id)

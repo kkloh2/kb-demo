@@ -26,7 +26,7 @@ from app.knowledge_bases.models import KbApprovalFile
 from app.users.models import HierarchyNode, User
 
 MAX_MB = 25  # per file
-MAX_FILES = 20  # per upload
+MAX_FILES = 10  # per upload (the frontend's FileDrop holds the same)
 TYPES = {
     ".pdf": "application/pdf",
     ".png": "image/png",

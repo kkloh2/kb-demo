@@ -57,7 +57,16 @@ SyncTime = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$", descriptio
 SyncDays = Annotated[list[Annotated[int, Field(ge=0, le=6)]], Field(min_length=1, description="0 = Monday … 6 = Sunday")]
 
 
+class NewKbOut(BaseModel):
+    """The id a new knowledge base will have (shown while creating it), and its default paths."""
+
+    id: uuid.UUID
+    staging_path: str
+    storage_base: str
+
+
 class KbIn(BaseModel):
+    id: uuid.UUID = Field(description="From GET /knowledge-bases/new-id: the knowledge base gets this id")
     name: str = Field(min_length=1, max_length=256)
     description: str = Field(default="", max_length=DESCRIPTION_MAX)
     library_url: str = Field(min_length=1, max_length=2048)

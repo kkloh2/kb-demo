@@ -112,6 +112,7 @@ export type RunItem = { item_id: string; path: string; location: string; size: n
 export interface RunDetail extends Run, Page<RunItem> {}
 
 export interface KbIn {
+  id: string; // from newKbId(): the knowledge base gets this id (required)
   name: string;
   description: string;
   library_url: string;
@@ -153,6 +154,14 @@ const withCursor = (params: Record<string, string>, cursor?: string) => q(cursor
 
 export const browseLibrary = (t: string, driveId: string, itemId: string, cursor?: string) =>
   api<BrowsePage>(t, `/knowledge-bases/browse?${withCursor({ drive_id: driveId, item_id: itemId }, cursor)}`);
+/** The id a new knowledge base will have (UUIDv7), and its default staging path and storage location. */
+export interface NewKb {
+  id: string;
+  staging_path: string;
+  storage_base: string;
+}
+export const newKbId = (t: string) => api<NewKb>(t, "/knowledge-bases/new-id");
+
 /** Create a knowledge base with its approval evidence (at least one file). */
 export function createKb(t: string, body: KbIn, approvals: File[]) {
   const form = new FormData();

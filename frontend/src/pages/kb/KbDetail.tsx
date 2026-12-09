@@ -145,6 +145,7 @@ function SettingsTab({ token, kb, isAdmin, syncing, onSaved, onDelete, onSession
 }) {
   const [editing, setEditing] = useState<Setting | null>(null);
   const general: Row[] = [
+    { key: null, label: "Knowledge base ID", value: kb.id },
     { key: "name", label: "Name", value: kb.name, title: kb.name },
     { key: "description", label: "Description", value: kb.description || <span className="muted">Not set</span>, title: kb.description },
     { key: null, label: "Created", value: `${when(kb.created_at)}${kb.created_by ? ` by ${kb.created_by}` : ""}` },

@@ -5,6 +5,7 @@ import {
   approvalWrong,
   browseLibrary,
   createKb,
+  newKbId,
   DESCRIPTION_MAX,
   isApprovalFile,
   previewLibrary,
@@ -59,6 +60,9 @@ export function KbCreate({
   const [linkError, setLinkError] = useState<{ url: string; message: string } | null>(null);
   const [scope, setScope] = useState<ScopeEntry[]>([]);
   const [form, setForm] = useState({ name: "", description: "", max_file_mb: 100, staging_path: "", storage_base: "" });
+  // The new knowledge base's id: asked for on reaching Settings, shown there, and used for its paths
+  // and to create it (so the id seen while creating is the one it gets).
+  const [kbId, setKbId] = useState<string | null>(null);
   const [sync, setSync] = useState<SyncValue>(DEFAULT_SYNC);
   const [evidence, setEvidence] = useState<File[]>([]);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
@@ -102,6 +106,17 @@ export function KbCreate({
       if (submitter?.getAttribute("name") === "validate" || !valid) await validate();
       else setStep(1);
     } else if (step === 1) {
+      if (!kbId) {
+        try {
+          const made = await newKbId(token);
+          setKbId(made.id);
+          // Base path + id, unless already typed in.
+          setForm((f) => ({ ...f, staging_path: f.staging_path || made.staging_path, storage_base: f.storage_base || made.storage_base }));
+        } catch (err) {
+          fail(err);
+          return;
+        }
+      }
       setStep(2);
     } else if (step === 2) {
       setStep(3);
@@ -112,6 +127,7 @@ export function KbCreate({
       try {
         onCreated(
           await createKb(token, {
+            id: kbId!, // set on reaching Content, before Create can be pressed
             name: form.name,
             description: form.description,
             library_url: url,
@@ -185,6 +201,10 @@ export function KbCreate({
 
         {step === 2 && (
           <div className="form-grid">
+            <label className="form-field form-field--wide">
+              <span>Knowledge base ID</span>
+              <input name="id" value={kbId ?? ""} readOnly />
+            </label>
             <label className="form-field">
               <span>Name</span>
               <input name="name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required autoFocus />
@@ -216,8 +236,8 @@ export function KbCreate({
         )}
 
         {step === 3 && (
-          <div className="form-grid form-grid--single">
-            <div className="form-field">
+          <div className="form-grid">
+            <div className="form-field form-field--wide">
               <span>Approval evidence</span>
               <FileDrop files={evidence} onChange={(f) => { setEvidence(f); setEvidenceError(null); }}
                 accept={APPROVAL_ACCEPT} allowed={isApprovalFile} wrongMessage={approvalWrong} error={evidenceError}
@@ -243,7 +263,7 @@ export function KbCreate({
             <ForwardIcon />
           </button>
         ) : (
-          <button type="submit" className="btn-primary" disabled={busy}>
+          <button type="submit" className="btn-primary" disabled={busy || !evidence.length}>
             <PlusIcon />
             {busy ? "Creating…" : "Create"}
           </button>

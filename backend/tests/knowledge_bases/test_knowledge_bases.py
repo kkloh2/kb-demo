@@ -524,3 +524,31 @@ def test_a_description_has_at_most_500_characters(client, login, fake):
     assert len(kb["description"]) == 500
     r = client.patch(f"/api/knowledge-bases/{kb['id']}", headers=admin, json={"description": "x" * 501})
     assert r.status_code == 422
+
+
+def test_creating_with_the_id_shown_while_creating(client, login, fake):
+    """GET /new-id gives the id (UUIDv7) and its default paths; creating with it keeps that id. The id
+    is required, can be used once, and must be a UUIDv7."""
+    import json
+    import uuid
+
+    admin = login("admin")
+    new = client.get("/api/knowledge-bases/new-id", headers=admin).json()
+    assert uuid.UUID(new["id"]).version == 7
+    assert (new["staging_path"], new["storage_base"]) == storage.default_paths(uuid.UUID(new["id"]))
+    assert client.get("/api/knowledge-bases/new-id", headers=admin).json()["id"] != new["id"]  # a new one each time
+    assert client.get("/api/knowledge-bases/new-id", headers=login("analyst")).status_code == 403
+
+    kb = _create(client, admin, fake, ("+", "/Policies"), sync=False, id=new["id"],
+                 staging_path=new["staging_path"], storage_base=new["storage_base"])
+    assert (kb["id"], kb["staging_path"], kb["storage_base"]) == (new["id"], new["staging_path"], new["storage_base"])
+
+    body = {"name": "Again", "library_url": LIBRARY_URL, "scope": _scope(fake, ("+", "/Policies")), "id": new["id"]}
+    r = post_kb(client, admin, body)
+    assert r.status_code == 409 and "already exists" in r.json()["detail"]
+    r = post_kb(client, admin, {**body, "id": str(uuid.uuid4())})
+    assert r.status_code == 422 and "isn't a knowledge base id" in r.json()["detail"]
+    del body["id"]
+    r = client.post("/api/knowledge-bases", headers=admin, data={"data": json.dumps(body)},
+                    files=[("approvals", ("approval.pdf", b"%PDF-1.4", "application/pdf"))])
+    assert r.status_code == 422  # the id is required
