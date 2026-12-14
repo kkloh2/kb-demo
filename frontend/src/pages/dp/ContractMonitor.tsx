@@ -262,10 +262,10 @@ function ActivityPanel({ token, contract, onReport, onSessionEnded }: {
                 <colgroup>
                   <col />
                   <col style={{ width: "112px" }} />
-                  <col style={{ width: "118px" }} />
-                  <col style={{ width: "118px" }} />
+                  <col style={{ width: "116px" }} />
+                  <col style={{ width: "116px" }} />
                   <col style={{ width: "108px" }} />
-                  <col style={{ width: "128px" }} />
+                  <col style={{ width: "164px" }} />
                 </colgroup>
                 <thead>
                   <tr>
@@ -274,7 +274,7 @@ function ActivityPanel({ token, contract, onReport, onSessionEnded }: {
                     <SortHeader label="Checks" sortKey="total" sort={sort} onSort={toggle} />
                     <SortHeader label="Passed" sortKey="passed" sort={sort} onSort={toggle} />
                     <SortHeader label="Failed" sortKey="failed" sort={sort} onSort={toggle} />
-                    <SortHeader label="Pass rate" sortKey="rate" sort={sort} onSort={toggle} />
+                    <SortHeader label="Quality score" sortKey="rate" sort={sort} onSort={toggle} />
                   </tr>
                 </thead>
                 <tbody>
@@ -377,7 +377,7 @@ function ReportsTab({ token, contract, runs, error, runId, onPick, onSessionEnde
               <td>{run.total}</td>
             </tr>
             <tr>
-              <td>Pass rate</td>
+              <td>Quality score</td>
               <td className={run.pass_rate == null ? "muted" : undefined}>{passRate(run)}</td>
             </tr>
           </tbody>
