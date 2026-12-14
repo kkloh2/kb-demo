@@ -1,0 +1,32 @@
+# Product contract (Open Data Product Standard): a sample data product with one input port and one output port.
+apiVersion: v1.0.0
+kind: DataProduct
+id: 5d1d2a8e-3b0c-4c7e-9a51-6f0e2b7c1a01
+name: Retail sales
+version: 1.0.0
+status: active
+domain: Sales
+description:
+  purpose: Daily retail orders and the customers who placed them.
+team:
+  name: Retail Data
+  members:
+    - lanId: limsh
+      name: Lim Siew Hoon
+      role: owner
+    - lanId: chuajm
+      name: Chua Jia Min
+      role: data engineer
+customProperties:
+  - property: useCases
+    value:
+      - Daily sales dashboard
+      - Customer segmentation
+inputPorts:
+  - name: pos_orders
+    version: 1.0.0
+    contractId: 6f3a8c1d-0b2e-4d5f-9a67-2c4e6a8b0d11
+outputPorts:
+  - name: retail_sales
+    version: 1.0.0
+    contractId: 8b0c6f4e-2a7d-4f1b-b6c3-9e5d7a2f4c10

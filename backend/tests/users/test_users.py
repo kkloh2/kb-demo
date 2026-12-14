@@ -59,10 +59,11 @@ def test_an_email_someone_else_has_does_not_block_sign_in(client, login, directo
 
 def test_a_new_user_can_open_only_what_everyone_can(client, login):
     me = client.get("/api/me/access", headers=login("analyst")).json()
-    assert [m["code"] for m in me["modules"]] == ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"]  # open to everyone (what's inside is shared per item)
+    assert [m["code"] for m in me["modules"]] == ["SPACES", "KNOWLEDGE_BASES", "DATA_PRODUCTS", "DOC_CHECKER"]  # open to everyone (what's inside is shared per item)
     # Approvals is open to everyone too, but shown only to people who can decide something.
-    assert sorted((n["system"], n["node_type"]) for n in me["nodes"]) == [("APPROVALS", "ROOT"), ("DOC_CHECKER", "ROOT"),
-                                                                                 ("KNOWLEDGE_BASES", "ROOT"), ("SPACES", "ROOT")]
+    assert sorted((n["system"], n["node_type"]) for n in me["nodes"]) == [("APPROVALS", "ROOT"), ("DATA_PRODUCTS", "ROOT"),
+                                                                                 ("DOC_CHECKER", "ROOT"), ("KNOWLEDGE_BASES", "ROOT"),
+                                                                                 ("SPACES", "ROOT")]
 
 
 # --------------------------------------------------------------------------- bootstrap administrators
@@ -75,7 +76,8 @@ def test_bootstrap_admin_is_seeded_before_anyone_signs_in(client):
     with new_session() as db:
         assert {(g.system_code, g.role_code, g.source) for g in db.query(NodeGrant)} == {
             ("DOC_CHECKER", "USER", "BOOTSTRAP"), ("APPROVALS", "USER", "BOOTSTRAP"),
-            ("KNOWLEDGE_BASES", "USER", "BOOTSTRAP"), ("SPACES", "USER", "BOOTSTRAP")}  # to EVERYONE
+            ("KNOWLEDGE_BASES", "USER", "BOOTSTRAP"), ("SPACES", "USER", "BOOTSTRAP"),
+            ("DATA_PRODUCTS", "USER", "BOOTSTRAP")}  # to EVERYONE
         assert [u.lan_id for u, _ in service.members_of(db, access.admins_group(db))] == ["admin"]
 
 
@@ -86,10 +88,10 @@ def test_first_sign_in_fills_in_the_seeded_admin(client, login):
 
 def test_admin_sees_administration_in_the_navigation(client, login):
     me = client.get("/api/me/access", headers=login("admin")).json()
-    assert [m["code"] for m in me["modules"]] == ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER", "ADMINISTRATION"]
+    assert [m["code"] for m in me["modules"]] == ["SPACES", "KNOWLEDGE_BASES", "DATA_PRODUCTS", "DOC_CHECKER", "ADMINISTRATION"]
     admin_node = next(n for n in me["nodes"] if n["system"] == "ADMINISTRATION")
     assert admin_node["roles"] == []  # no role: an administrator through the Admin group
-    assert set(admin_node["permissions"]) == {p.value for p in catalog.P if not p.value.startswith(("knowledge_bases.", "doc_checker.", "spaces.", "approvals."))}
+    assert set(admin_node["permissions"]) == {p.value for p in catalog.P if not p.value.startswith(("knowledge_bases.", "doc_checker.", "spaces.", "approvals.", "data_products."))}
 
 
 def test_seeding_is_idempotent(client):
@@ -97,7 +99,7 @@ def test_seeding_is_idempotent(client):
     init_db()
     with new_session() as db:
         # USER of Document checker, Approvals, Knowledge bases and Spaces to EVERYONE
-        assert db.query(NodeGrant).count() == 4
+        assert db.query(NodeGrant).count() == 5
 
 
 def test_admin_comes_back_when_nobody_active_is_one(client, login):
@@ -191,7 +193,7 @@ def test_reactivated_user_gets_their_access_back(client, login):
     assert not _is_admin("analyst")  # kept, but counts for nothing
     client.post("/api/users/analyst/reactivate", headers=admin)
     assert _is_admin("analyst")
-    assert [m["code"] for m in client.get("/api/me/access", headers=login("analyst")).json()["modules"]] == ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER", "ADMINISTRATION"]
+    assert [m["code"] for m in client.get("/api/me/access", headers=login("analyst")).json()["modules"]] == ["SPACES", "KNOWLEDGE_BASES", "DATA_PRODUCTS", "DOC_CHECKER", "ADMINISTRATION"]
 
 
 def test_you_cannot_deactivate_yourself_or_the_last_admin(client, login):

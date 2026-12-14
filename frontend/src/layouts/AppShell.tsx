@@ -2,11 +2,14 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { myAccess, type Module, type MyAccess } from "../api/access";
 import type { User } from "../api/auth";
 import { ApiError } from "../api/http";
-import { ApprovalsIcon, BookIcon, DocCheckIcon, ModuleIcon, SettingsIcon, ShieldIcon, SpacesIcon } from "../components/Icons";
+import { ApprovalsIcon, BookIcon, DatabaseIcon, DocCheckIcon, ModuleIcon, SettingsIcon, ShieldIcon, SpacesIcon } from "../components/Icons";
 import { Sidebar, type NavItem } from "../components/Sidebar";
 import { AdminPage } from "../pages/AdminPage";
 import { ApprovalsPage } from "../pages/approvals/ApprovalsPage";
 import { DocCheckerPage } from "../pages/doc-checker/DocCheckerPage";
+import { BusinessDomainsPage } from "../pages/dp/BusinessDomainsPage";
+import { MonitoringPage } from "../pages/dp/MonitoringPage";
+import { ProductDashboardPage } from "../pages/dp/ProductDashboardPage";
 import { SpacesPage } from "../pages/spaces/SpacesPage";
 import { KnowledgeBasesPage } from "../pages/kb/KnowledgeBasesPage";
 import { NoAccessPage } from "../pages/NoAccessPage";
@@ -21,6 +24,7 @@ const ICONS: Record<string, ReactNode> = {
   "doc-check": <DocCheckIcon />,
   spaces: <SpacesIcon />,
   approvals: <ApprovalsIcon />,
+  database: <DatabaseIcon />,
 };
 
 /** Modules listed together under one heading in the navigation panel (only the heading has an icon).
@@ -29,8 +33,25 @@ const ICONS: Record<string, ReactNode> = {
 const NAV_GROUPS = [
   { key: "KNOWLEDGE_PRODUCT_FACTORY", label: "Knowledge Product Factory", icon: <BookIcon />,
     codes: ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"] },
+  { key: "DATA_PRODUCT_FACTORY", label: "Data Product Factory", icon: <DatabaseIcon />, codes: ["DATA_PRODUCTS"] },
   { key: "GOVERNANCE", label: "Governance", icon: <ShieldIcon />, codes: ["ADMINISTRATION", "APPROVALS"] },
 ];
+
+type Page = { key: string; label: string };
+
+/** More pages a module shows in the navigation, before and after its own (the module's access opens them all). */
+const EXTRA_PAGES: Record<string, { before?: Page[]; after?: Page[] }> = {
+  DATA_PRODUCTS: {
+    before: [{ key: "BUSINESS_DOMAINS", label: "Business Domains" }],
+    after: [{ key: "PRODUCT_MONITORING", label: "Product Monitoring" }],
+  },
+};
+
+const extraPages = (code: string): Page[] => [...(EXTRA_PAGES[code]?.before ?? []), ...(EXTRA_PAGES[code]?.after ?? [])];
+
+/** The module a navigation page belongs to: its own page, or one of its EXTRA_PAGES. */
+const moduleOf = (modules: Module[], key: string | null) =>
+  key ? modules.find((m) => m.code === key || extraPages(m.code).some((p) => p.key === key)) : undefined;
 
 function navItems(modules: Module[]): NavItem[] {
   const out: NavItem[] = [];
@@ -41,7 +62,7 @@ function navItems(modules: Module[]): NavItem[] {
     } else if (!out.some((i) => i.key === group.key)) {
       const children = group.codes.flatMap((code) => {
         const c = modules.find((x) => x.code === code);
-        return c ? [{ key: c.code, label: c.name }] : [];
+        return c ? [...(EXTRA_PAGES[c.code]?.before ?? []), { key: c.code, label: c.name }, ...(EXTRA_PAGES[c.code]?.after ?? [])] : [];
       });
       out.push({ key: group.key, label: group.label, icon: group.icon, children });
     }
@@ -70,6 +91,9 @@ const PAGES: Record<string, (p: ModulePageProps) => ReactNode> = {
   DOC_CHECKER: (p) => <DocCheckerPage {...p} />,
   SPACES: (p) => <SpacesPage {...p} />,
   APPROVALS: (p) => <ApprovalsPage {...p} />,
+  DATA_PRODUCTS: (p) => <ProductDashboardPage {...p} />,
+  BUSINESS_DOMAINS: (p) => <BusinessDomainsPage {...p} />,
+  PRODUCT_MONITORING: (p) => <MonitoringPage {...p} />,
 };
 
 function readCollapsed(): boolean {
@@ -103,8 +127,8 @@ export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
       .then((a) => {
         setAccess(a);
         setError(null);
-        // Keep the current module if it's still there; otherwise open the first one.
-        setActive((cur) => (cur && a.modules.some((m) => m.code === cur) ? cur : (a.modules[0]?.code ?? null)));
+        // Keep the current page if its module is still there; otherwise open the first module.
+        setActive((cur) => (moduleOf(a.modules, cur) ? cur : (a.modules[0]?.code ?? null)));
       })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) sessionEnded.current(err.message);
@@ -125,7 +149,7 @@ export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
   }
 
   const items = navItems(access?.modules ?? []);
-  const module = access?.modules.find((m) => m.code === active);
+  const module = moduleOf(access?.modules ?? [], active);
 
   let page: ReactNode = null;
   if (error) {
@@ -137,13 +161,13 @@ export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
   } else if (access && !module) {
     page = <NoAccessPage user={user} />;
   } else if (access && module) {
-    const render = PAGES[module.code];
+    const render = PAGES[active ?? module.code];
     page = render ? (
-      <Fragment key={`${module.code}:${opening?.n ?? 0}`}>
+      <Fragment key={`${active}:${opening?.n ?? 0}`}>
         {render({
           token, user, access, module, onAccessChanged: load, onSessionEnded,
           onOpenItem: (code, id) => { setOpening((o) => ({ code, id, n: (o?.n ?? 0) + 1 })); setActive(code); },
-          openItemId: opening?.code === module.code ? opening.id : undefined,
+          openItemId: opening?.code === active ? opening.id : undefined,
         })}
       </Fragment>
     ) : (

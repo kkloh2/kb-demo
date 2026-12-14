@@ -1,0 +1,116 @@
+# Table contract (Open Data Contract Standard v3) for the Credit risk exposures sample.
+apiVersion: v3.1.0
+kind: DataContract
+id: 3e9a1b7c-5d2f-4a8e-b0c4-7f6d2e9a1b20
+name: credit_risk
+version: 0.9.0
+status: draft
+schema:
+  - name: exposures
+    description: Credit exposures at each reporting date.
+    physicalName: risk.exposures
+    physicalType: table
+    quality:
+      - name: Has rows
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+      - name: Reported within 2 days
+        type: sql
+        query: SELECT EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - MAX(as_of_date))) / 3600 FROM ${object}
+        mustBeLessOrEqualTo: 48
+        unit: hours
+        dimension: timeliness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+    properties:
+      - name: exposure_id
+        description: Unique id of the exposure.
+        physicalType: BIGINT
+        required: true
+        quality:
+          - name: No duplicates
+            metric: duplicateValues
+            mustBe: 0
+            unit: rows
+            dimension: uniqueness
+            severity: error
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: as_of_date
+        description: Reporting date of the figures.
+        physicalType: DATE
+        required: true
+        quality:
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: ead_sgd
+        description: Exposure at default in SGD.
+        physicalType: DECIMAL(18,2)
+        quality:
+          - name: Never negative
+            type: sql
+            query: SELECT COUNT(*) FROM ${object} WHERE ead_sgd < 0
+            mustBe: 0
+            unit: rows
+            dimension: accuracy
+            severity: error
+          - name: Mostly filled
+            metric: nullValues
+            mustBeLessThan: 0.1
+            unit: percent
+            dimension: completeness
+            severity: warning
+      - name: pd
+        description: Probability of default (0 to 1).
+        physicalType: DECIMAL(9,6)
+        quality:
+          - name: Between 0 and 1
+            type: sql
+            query: SELECT COUNT(*) FROM ${object} WHERE pd NOT BETWEEN 0 AND 1
+            mustBe: 0
+            unit: rows
+            dimension: accuracy
+            severity: error
+  - name: limits
+    description: Credit limits approved for each counterparty.
+    physicalName: risk.limits
+    physicalType: table
+    quality:
+      - name: Has rows
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+    properties:
+      - name: limit_id
+        description: Unique id of the limit.
+        physicalType: BIGINT
+        required: true
+        quality:
+          - name: No duplicates
+            metric: duplicateValues
+            mustBe: 0
+            unit: rows
+            dimension: uniqueness
+            severity: error
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error

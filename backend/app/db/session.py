@@ -58,6 +58,7 @@ def register_models() -> None:
     import app.approvals.models  # noqa: F401
     import app.audit.models  # noqa: F401
     import app.auth.models  # noqa: F401
+    import app.data_products.models  # noqa: F401
     import app.doc_checker.models  # noqa: F401
     import app.knowledge_bases.models  # noqa: F401
     import app.spaces.models  # noqa: F401

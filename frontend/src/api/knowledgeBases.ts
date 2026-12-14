@@ -238,45 +238,6 @@ export const removeApproval = (t: string, id: string, fileId: string) =>
 
 // --------------------------------------------------------------------------- sharing (members)
 
-export type MemberRole = "OWNER" | "VIEWER";
-
-/** Someone the knowledge base is shared with: a user or a managed group, as Owner or Viewer. */
-export interface Member {
-  id: number; // the grant
-  principal_type: "USER" | "GROUP";
-  principal: string; // LAN ID or group code
-  principal_name: string;
-  role: MemberRole;
-  granted_by: string | null;
-  granted_at: string;
-}
-
-/** A user or group it can be shared with (has a Enterprise Data & Knowledge Portal account; doesn't have access yet). */
-export interface Candidate {
-  type: "USER" | "GROUP";
-  id: string;
-  name: string;
-  detail: string;
-  size: number | null; // a group's member count (null for a user)
-}
-
-export const ROLE_LABEL: Record<MemberRole, string> = { OWNER: "Owner", VIEWER: "Viewer" };
-
-const membersPath = (id: string) => `/knowledge-bases/${id}/members`;
-export interface MemberPage extends Page<Member> {
-  owners: number; // in all (the last one can't be removed)
-}
-export const listMembers = (t: string, id: string, p: ListParams, role = "", type: "" | Candidate["type"] = "") =>
-  api<MemberPage>(t, `${membersPath(id)}?${listQuery(p, { role, type })}`);
-export const memberCandidates = (t: string, id: string, p: ListParams, type: "" | Candidate["type"] = "") =>
-  api<Page<Candidate>>(t, `${membersPath(id)}/candidates?${listQuery(p, { type })}`);
-/** Share with users and groups, each with this role: all of them, or none. */
-export const shareKb = (t: string, id: string, people: { type: Candidate["type"]; id: string }[], role: MemberRole) =>
-  api<Member[]>(t, membersPath(id), {
-    method: "POST",
-    body: json({ people: people.map((w) => (w.type === "USER" ? { lan_id: w.id } : { group: w.id })), role }),
-  });
-export const changeMember = (t: string, id: string, grantId: number, role: MemberRole) =>
-  api<Member>(t, `${membersPath(id)}/${grantId}`, { method: "PATCH", body: json({ role }) });
-export const unshareKb = (t: string, id: string, grantId: number) =>
-  api<void>(t, `${membersPath(id)}/${grantId}`, { method: "DELETE" });
+export { ROLE_LABEL, type Candidate, type Member, type MemberPage, type MemberRole } from "./sharing";
+/** Who a knowledge base is shared with: api/sharing at its members path. */
+export const kbMembersPath = (id: string) => `/knowledge-bases/${id}/members`;

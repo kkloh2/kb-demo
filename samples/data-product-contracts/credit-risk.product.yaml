@@ -1,0 +1,30 @@
+# Product contract (Open Data Product Standard): a sample data product with one input port and one output port.
+apiVersion: v1.0.0
+kind: DataProduct
+id: 0a4f7c2e-91b3-4d6a-8e15-3c7b9d2e6f02
+name: Credit risk exposures
+version: 0.9.0
+status: draft
+domain: Risk
+description:
+  purpose: Credit exposures and limits for regulatory and internal risk reporting.
+team:
+  name: Risk Data
+  members:
+    - lanId: ongkc
+      name: Ong Kah Chun
+      role: owner
+    - lanId: priyam
+      name: Priya Menon
+      role: steward
+customProperties:
+  - property: useCases
+    value: Regulatory capital reporting
+inputPorts:
+  - name: loan_ledger
+    version: 4.2.0
+    contractId: 2b7d4e9f-6a1c-4f3b-8d25-5e7a9c1b3d21
+outputPorts:
+  - name: credit_risk
+    version: 0.9.0
+    contractId: 3e9a1b7c-5d2f-4a8e-b0c4-7f6d2e9a1b20

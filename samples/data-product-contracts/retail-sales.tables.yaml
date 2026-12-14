@@ -1,0 +1,137 @@
+# Table contract (Open Data Contract Standard v3) for the Retail sales sample.
+apiVersion: v3.1.0
+kind: DataContract
+id: 8b0c6f4e-2a7d-4f1b-b6c3-9e5d7a2f4c10
+name: retail_sales
+version: 1.0.0
+status: active
+schema:
+  - name: customers
+    description: Retail customers who placed orders.
+    physicalName: sales.customers
+    physicalType: table
+    quality:
+      - name: Has rows
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+    properties:
+      - name: customer_id
+        description: Unique id of the customer.
+        logicalType: integer
+        physicalType: BIGINT
+        required: true
+        quality:
+          - name: No duplicates
+            metric: duplicateValues
+            mustBe: 0
+            unit: rows
+            dimension: uniqueness
+            severity: error
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: full_name
+        description: Name of the customer.
+        logicalType: string
+        physicalType: VARCHAR(200)
+        required: true
+        quality:
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: segment
+        description: Customer segment, e.g. Mass or Premier.
+        logicalType: string
+        physicalType: VARCHAR(20)
+        quality:
+          - name: Known values only
+            metric: invalidValues
+            arguments:
+              validValues: [Mass, Premier, Private]
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: warning
+  - name: orders
+    description: Retail orders, one row per order.
+    physicalName: sales.orders
+    physicalType: table
+    quality:
+      - name: Has rows
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+      - name: Orders up to yesterday
+        type: sql
+        query: SELECT EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - MAX(order_date))) / 3600 FROM ${object}
+        mustBeLessOrEqualTo: 48
+        unit: hours
+        dimension: timeliness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+      - name: Every customer exists
+        type: sql
+        query: >-
+          SELECT COUNT(*) FROM ${object} t
+          LEFT JOIN sales.customers o ON o.customer_id = t.customer_id
+          WHERE o.customer_id IS NULL
+        mustBe: 0
+        unit: rows
+        dimension: consistency
+        severity: error
+    properties:
+      - name: order_id
+        description: Unique id of the order.
+        logicalType: integer
+        physicalType: BIGINT
+        required: true
+        quality:
+          - name: No duplicates
+            metric: duplicateValues
+            mustBe: 0
+            unit: rows
+            dimension: uniqueness
+            severity: error
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: customer_id
+        description: Unique id of the customer.
+        logicalType: integer
+        physicalType: BIGINT
+        required: true
+      - name: order_date
+        description: Date the order was placed.
+        logicalType: date
+        physicalType: DATE
+        required: true
+      - name: amount_sgd
+        description: Order amount in SGD.
+        logicalType: number
+        physicalType: DECIMAL(18,2)
+        required: true
+        quality:
+          - name: Never negative
+            type: sql
+            query: SELECT COUNT(*) FROM ${object} WHERE amount_sgd < 0
+            mustBe: 0
+            unit: rows
+            dimension: accuracy
+            severity: error

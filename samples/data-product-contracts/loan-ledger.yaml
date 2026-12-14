@@ -1,0 +1,70 @@
+# Input port contract (Open Data Contract Standard) for credit-risk: port loan_ledger.
+apiVersion: v3.1.0
+kind: DataContract
+id: 2b7d4e9f-6a1c-4f3b-8d25-5e7a9c1b3d21
+name: loan-ledger
+version: 4.2.0
+status: active
+domain: Risk
+description:
+  purpose: Loan balances posted by the lending system.
+schema:
+  - name: loan_balances
+    physicalName: lending.loan_balances
+    physicalType: table
+    description: One row per loan per business day.
+    quality:
+      - name: Has rows
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+      - name: Posted by the next morning
+        type: sql
+        query: SELECT EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - MAX(business_date))) / 3600 FROM ${object}
+        mustBeLessOrEqualTo: 36
+        unit: hours
+        dimension: timeliness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+    properties:
+      - name: loan_id
+        logicalType: string
+        physicalType: VARCHAR(20)
+        required: true
+        primaryKey: true
+        description: Loan account number.
+        quality:
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: business_date
+        logicalType: date
+        physicalType: DATE
+        required: true
+        description: Day the balance applies to.
+        quality:
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: outstanding
+        logicalType: number
+        physicalType: DECIMAL(18, 2)
+        description: Outstanding principal.
+        quality:
+          - name: Never negative
+            type: sql
+            query: SELECT COUNT(*) FROM ${object} WHERE outstanding < 0
+            mustBe: 0
+            unit: rows
+            dimension: accuracy
+            severity: error

@@ -29,6 +29,7 @@ class SystemCode(StrEnum):
     DOC_CHECKER = "DOC_CHECKER"
     SPACES = "SPACES"
     APPROVALS = "APPROVALS"
+    DATA_PRODUCTS = "DATA_PRODUCTS"
 
 
 class P(StrEnum):
@@ -49,6 +50,11 @@ class P(StrEnum):
     DOC_CHECK_USE = "doc_checker.use"
 
     APPROVALS_USE = "approvals.use"
+
+    DP_USE = "data_products.use"
+    DP_CREATE = "data_products.create"
+    DP_VIEW = "data_products.view"
+    DP_MANAGE = "data_products.manage"
 
     SPACES_USE = "spaces.use"
     SPACE_CREATE = "spaces.create"
@@ -163,6 +169,37 @@ SYSTEMS: list[SystemDef] = [
         },
         admin_permissions=(P.SPACES_USE, P.SPACE_CREATE),  # and so see, change and share every space
         everyone_role="USER",  # everyone sees the module; each space is still shared by its owners
+    ),
+    SystemDef(
+        code=SystemCode.DATA_PRODUCTS,
+        name="Product Dashboard",
+        icon="database",
+        nav_order=22,  # after Knowledge Bases: the Data Product Factory group sits between the two others
+        levels={ROOT: None, "BUSINESS_DOMAIN": ROOT, "DATA_PRODUCT": ROOT},
+        permissions={
+            P.DP_USE: "Open the Product Dashboard",
+            P.DP_CREATE: "Create business domains and data products",
+            P.DP_VIEW: "View a data product: its tables, contracts and check results",
+            P.DP_MANAGE: "Manage a business domain or a data product, and who it's shared with",
+        },
+        roles={
+            ROOT: (
+                RoleDef("USER", "User", "Can open the Product Dashboard and see the data products shared with them.",
+                        (P.DP_USE,)),
+            ),
+            "BUSINESS_DOMAIN": (
+                RoleDef("OWNER", "Owner", "Changes the business domain and who it's shared with; deletes it. Its data products "
+                        "are shared on their own.", (P.DP_VIEW, P.DP_MANAGE)),
+                RoleDef("VIEWER", "Viewer", "Sees the business domain.", (P.DP_VIEW,)),
+            ),
+            "DATA_PRODUCT": (
+                RoleDef("OWNER", "Owner", "Manages the data product and who it's shared with. Its creator is one.",
+                        (P.DP_VIEW, P.DP_MANAGE)),
+                RoleDef("VIEWER", "Viewer", "Sees the data product's tables, contracts and check results.", (P.DP_VIEW,)),
+            ),
+        },
+        admin_permissions=(P.DP_USE, P.DP_CREATE),  # and so see and manage every data product
+        everyone_role="USER",  # everyone sees the module; each data product is still shared by its owners
     ),
     SystemDef(
         code=SystemCode.DOC_CHECKER,

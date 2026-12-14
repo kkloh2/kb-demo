@@ -1,0 +1,122 @@
+# Product contract: dummy Card payments data product, in Open Data Product Standard (ODPS) v1.0.0 format.
+# Its output port uses the table contract card-payments.tables.yaml (contractId below).
+
+apiVersion: v1.0.0
+kind: DataProduct
+
+# Fundamentals
+id: 3f6c9a12-7d4e-4b8a-a2c5-1e9f0d6b7a21
+name: Card payments
+version: 1.0.0
+status: active
+domain: Payments
+tenant: Group Retail Bank
+
+authoritativeDefinitions:
+  - type: businessDefinition
+    url: https://wiki.example.com/data/card-payments
+    description: Business glossary entry for card payments.
+  - type: implementation
+    url: https://git.example.com/data/card-payments
+    description: Pipelines that build the tables.
+  - type: tutorial
+    url: https://wiki.example.com/data/card-payments/how-to-use
+    description: How to query the card payments tables.
+
+description:
+  purpose: Card transactions, the cards they were made with, and the merchants paid.
+  limitations: Card numbers are masked; transactions are kept for 24 months; refreshed once a day.
+  usage: Fraud monitoring, spend analytics and merchant reporting.
+
+customProperties:
+  - property: useCases
+    value:
+      - Real-time fraud monitoring
+      - Monthly card spend analytics
+      - Merchant performance reporting
+    description: What the data product is used for.
+  - property: dataClassification
+    value: Confidential
+    description: Bank data classification.
+  - property: refreshFrequency
+    value: Daily at 06:00 SGT
+  - property: retentionPeriod
+    value: 24 months
+
+tags:
+  - cards
+  - payments
+  - fraud
+
+# Ports
+inputPorts:
+  - name: card_switch_feed
+    version: 1.0.0
+    contractId: 5c1e8f20-4a6b-4d3e-9b72-0f1a2c3d4e55
+    tags:
+      - source
+  - name: merchant_master
+    version: 2.1.0
+    contractId: 7d2f9a31-5b7c-4e4f-8c83-1a2b3c4d5e66
+    tags:
+      - reference
+
+outputPorts:
+  - name: card_payments
+    description: The cards, merchants and card transactions tables.
+    type: tables
+    version: 1.0.0
+    contractId: 9a2e4c71-5b3d-4f8e-8c16-2d7b0e5f9a34
+    sbom:
+      - type: external
+        url: https://git.example.com/data/card-payments/sbom.json
+    inputContracts:
+      - id: 5c1e8f20-4a6b-4d3e-9b72-0f1a2c3d4e55
+        version: 1.0.0
+      - id: 7d2f9a31-5b7c-4e4f-8c83-1a2b3c4d5e66
+        version: 2.1.0
+    tags:
+      - curated
+
+managementPorts:
+  - name: data_quality_results
+    content: observability
+    type: rest
+    url: https://dq.example.com/api/products/card-payments
+    description: Results of the daily table checks.
+
+# Support
+support:
+  - channel: payments-data-support
+    tool: teams
+    url: https://teams.example.com/channels/payments-data-support
+    description: Questions about the card payments data product.
+    scope: interactive
+  - channel: payments-data-announcements
+    tool: email
+    url: mailto:payments-data@example.com
+    description: Changes and outages.
+    scope: announcements
+
+# Team
+team:
+  name: Payments Data
+  description: Builds and runs the payments data products.
+  members:
+    - lanId: tanwl
+      name: Tan Wei Ling
+      description: Product owner.
+      role: owner
+      dateIn: "2025-01-06"
+    - lanId: rajk
+      name: Raj Kumar
+      description: Looks after data quality and access.
+      role: steward
+      dateIn: "2025-03-03"
+    - lanId: chuajm
+      name: Chua Jia Min
+      description: Builds the pipelines.
+      role: data engineer
+      dateIn: "2025-06-02"
+
+productCreatedTs: "2026-12-01T09:00:00+08:00"

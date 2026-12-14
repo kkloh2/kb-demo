@@ -13,6 +13,8 @@ from app.auth import router as auth_router
 from app.auth.hooks import on_sign_in
 from app.core.config import DEV_JWT_SECRET, get_settings
 from app.core.errors import DomainError
+from app.data_products import monitoring as dp_monitoring
+from app.data_products import router as dp_router
 from app.db.session import init_db
 from app.doc_checker import router as doc_checker_router
 from app.doc_checker import service as doc_checker
@@ -74,6 +76,9 @@ app.include_router(users_routers.router, prefix="/api")
 app.include_router(audit_router.router, prefix="/api")
 app.include_router(kb_router.router, prefix="/api")
 app.include_router(spaces_router.router, prefix="/api")
+app.include_router(dp_monitoring.router, prefix="/api")  # before dp_router: its /{dp_id} would take /data-contracts
+app.include_router(dp_router.router, prefix="/api")
+app.include_router(dp_router.business_domains, prefix="/api")
 app.include_router(approvals_router.router, prefix="/api")
 app.include_router(workflows_router.router, prefix="/api")
 app.include_router(doc_checker_router.router, prefix="/api")

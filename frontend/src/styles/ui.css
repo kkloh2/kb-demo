@@ -55,6 +55,7 @@
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-secondary);
+  white-space: nowrap; /* a label stays on one line */
   cursor: pointer;
 }
 
@@ -304,6 +305,43 @@
 .modal__body > .tabs,
 .modal__body > .alert {
   margin-bottom: var(--sp-4);
+}
+
+/* A pop-up that picks from a list (a search toolbar over a table: Connect data products, Add users…):
+   the toolbar and the table's header stay put while the rows scroll under them. */
+.modal__body:has(> .toolbar + .data-table) {
+  --list-head-top: 80px; /* the toolbar's height: 24px above, 40px controls, 16px below */
+  padding-top: 0;
+}
+
+.modal__body:has(> .alert + .toolbar + .data-table) {
+  --list-head-top: 72px; /* 16px above it after an error */
+}
+
+.modal__body:has(> .toolbar + .data-table) > .alert:first-child {
+  margin: var(--sp-6) 0 0;
+}
+
+.modal__body:has(> .toolbar + .data-table) > .toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-bottom: 0;
+  padding: var(--sp-6) 0 var(--sp-4);
+  background: var(--bg-surface);
+}
+
+.modal__body:has(> .toolbar + .data-table) > .alert + .toolbar {
+  padding-top: var(--sp-4);
+}
+
+.modal__body:has(> .toolbar + .data-table) > .data-table th {
+  position: sticky;
+  top: var(--list-head-top);
+  z-index: 1;
+  border-bottom: 0;
+  background: var(--bg-surface);
+  box-shadow: inset 0 -1px 0 var(--border-strong); /* a collapsed border doesn't move with a sticky cell */
 }
 
 .modal__footer {

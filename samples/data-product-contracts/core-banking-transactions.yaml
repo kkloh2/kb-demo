@@ -1,0 +1,64 @@
+apiVersion: v3.1.0
+kind: DataContract
+id: 0a1b2c3d-1111-4e5f-8a9b-aaaaaaaaaaaa
+name: core-banking-transactions
+version: 3.0.0
+status: active
+domain: core-banking
+tenant: retail-banking
+description:
+  purpose: Raw posted transactions from the core banking system.
+  limitations: Includes pending and reversed transactions; amounts in minor units.
+
+servers:
+  - server: corebank-replica
+    type: postgres
+    host: corebank-ro.internal.example.com
+    port: 5432
+    database: corebank
+    schema: public
+
+schema:
+  - name: transactions
+    physicalName: txn_posted
+    physicalType: table
+    properties:
+      - name: txn_id
+        logicalType: string
+        physicalType: VARCHAR(36)
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+      - name: cust_no
+        logicalType: string
+        physicalType: VARCHAR(20)
+        required: true
+        classification: restricted
+      - name: txn_ts
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+      - name: amount_minor
+        logicalType: integer
+        physicalType: BIGINT
+        required: true
+      - name: ccy
+        logicalType: string
+        physicalType: CHAR(3)
+      - name: txn_status
+        logicalType: string
+        physicalType: VARCHAR(10)
+        quality:
+          - metric: invalidValues
+            arguments:
+              validValues: [PENDING, SETTLED, REVERSED]
+            mustBe: 0
+
+slaProperties:
+  - property: latency
+    value: 15
+    unit: m
+  - property: retention
+    value: 10
+    unit: y
+    driver: regulatory

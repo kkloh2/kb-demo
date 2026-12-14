@@ -20,16 +20,36 @@ erDiagram
     users o|--o{ approval_task : "submitted_by_id"
     users o|--o{ audit_event : "actor_id"
     hierarchy_node o|--o{ audit_event : "node_id"
+    hierarchy_node ||--o{ business_domain : "node_id"
+    users o|--o{ business_domain : "created_by_id"
+    users o|--o{ business_domain : "updated_by_id"
+    business_domain ||--o{ business_domain_product : "business_domain_id"
+    data_product ||--o{ business_domain_product : "dp_id"
+    users o|--o{ business_domain_product : "connected_by_id"
+    hierarchy_node ||--o{ data_product : "node_id"
+    users o|--o{ data_product : "created_by_id"
+    users o|--o{ data_product : "updated_by_id"
+    users o|--o{ dc_odcs : "uploaded_by_id"
+    dc_odcs ||--o{ dc_quality_rule : "contract_id"
+    dc_odcs ||--o{ dc_quality_run : "contract_id"
+    dc_odcs ||--o{ dc_table : "contract_id"
+    dc_odcs ||--o{ dc_table_column : "contract_id"
     users o|--o{ doc_check : "created_by_id"
     knowledge_base o|--o{ doc_check : "kb_id"
+    data_product ||--o{ dp_approval_file : "dp_id"
+    users o|--o{ dp_approval_file : "uploaded_by_id"
+    data_product ||--o{ dp_odps : "dp_id"
+    users o|--o{ dp_odps : "uploaded_by_id"
+    data_product ||--o{ dp_port : "dp_id"
+    dc_odcs ||--o{ dp_port : "contract_id"
     user_group ||--o{ group_member : "group_id"
     users ||--o{ group_member : "user_id"
     users o|--o{ group_member : "added_by_id"
     source_system ||--o{ hierarchy_level : "system_code"
     hierarchy_level ||--o{ hierarchy_level : "system_code"
     hierarchy_level o|--o{ hierarchy_level : "parent_type"
-    hierarchy_node ||--o{ hierarchy_node : "system_code"
     hierarchy_level ||--o{ hierarchy_node : "system_code"
+    hierarchy_node ||--o{ hierarchy_node : "system_code"
     hierarchy_level ||--o{ hierarchy_node : "node_type"
     hierarchy_node o|--o{ hierarchy_node : "parent_id"
     users o|--o{ hierarchy_node : "created_by_id"
@@ -162,6 +182,107 @@ erDiagram
         string ip_address
         string user_agent
     }
+    business_domain {
+        uuid id PK
+        int node_id FK, UK
+        string description
+        int created_by_id FK
+        timestamptz created_at
+        int updated_by_id FK
+        timestamptz updated_at
+    }
+    business_domain_product {
+        uuid id PK
+        uuid business_domain_id FK
+        uuid dp_id FK
+        int connected_by_id FK
+        timestamptz connected_at
+    }
+    data_product {
+        uuid id PK
+        int node_id FK, UK
+        string description
+        string contract_product_id
+        string contract_version
+        string product_domain
+        string product_status
+        int created_by_id FK
+        timestamptz created_at
+        timestamptz updated_at
+        int updated_by_id FK
+    }
+    dc_odcs {
+        uuid id PK
+        string odcs_id
+        string version
+        string name
+        string status
+        string domain
+        string tenant
+        string api_version
+        string file_name
+        text content
+        int size
+        string sha256
+        int uploaded_by_id FK
+        timestamptz uploaded_at
+    }
+    dc_quality_rule {
+        uuid id PK
+        uuid contract_id FK
+        string table_name
+        string physical_name
+        string column_name
+        int position
+        string name
+        text description
+        string type
+        string metric
+        json arguments
+        text query
+        string operator
+        json threshold
+        string unit
+        string dimension
+        string severity
+        string business_impact
+        string schedule
+        string scheduler
+        json definition
+    }
+    dc_quality_run {
+        uuid id PK
+        uuid contract_id FK
+        timestamptz started_at
+        timestamptz finished_at
+        string status
+        int total
+        int passed
+        int failed
+        text error
+        json results
+    }
+    dc_table {
+        int id PK
+        uuid contract_id FK
+        int position
+        string name
+        string physical_name
+        text description
+    }
+    dc_table_column {
+        int id PK
+        uuid contract_id FK
+        string table_name
+        string physical_name
+        int position
+        string name
+        string logical_type
+        string physical_type
+        bool required
+        bool primary_key
+        text description
+    }
     doc_check {
         uuid id PK
         string source
@@ -183,6 +304,34 @@ erDiagram
         uuid kb_id FK
         string item_id "logical: kb_item"
         string version_tag
+    }
+    dp_approval_file {
+        uuid id PK
+        uuid dp_id FK
+        string file_name
+        string content_type
+        int size
+        string sha256
+        largebinary content
+        int uploaded_by_id FK
+        timestamptz uploaded_at
+    }
+    dp_odps {
+        uuid id PK
+        uuid dp_id FK, UK
+        string file_name
+        text content
+        int size
+        string sha256
+        int uploaded_by_id FK
+        timestamptz uploaded_at
+    }
+    dp_port {
+        uuid id PK
+        uuid dp_id FK
+        string kind
+        string port_name
+        uuid contract_id FK
     }
     group_member {
         int group_id PK, FK

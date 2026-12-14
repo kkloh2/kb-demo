@@ -1,0 +1,106 @@
+# Input port contract (Open Data Contract Standard) for card-payments: port card_switch_feed.
+apiVersion: v3.1.0
+kind: DataContract
+id: 5c1e8f20-4a6b-4d3e-9b72-0f1a2c3d4e55
+name: card-switch-feed
+version: 1.4.0
+status: active
+domain: Payments
+description:
+  purpose: Authorised card transactions streamed from the card switch.
+schema:
+  - name: authorisations
+    physicalName: cardswitch.authorisations
+    physicalType: table
+    description: One row per authorisation request from the card switch.
+    quality:
+      - name: Has rows
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+      - name: Streamed within the hour
+        type: sql
+        query: SELECT EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - MAX(authorised_at))) / 3600 FROM ${object}
+        mustBeLessOrEqualTo: 1
+        unit: hours
+        dimension: timeliness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+    properties:
+      - name: auth_id
+        logicalType: string
+        physicalType: VARCHAR(36)
+        required: true
+        primaryKey: true
+        description: Authorisation identifier from the switch.
+        quality:
+          - name: No duplicates
+            metric: duplicateValues
+            mustBe: 0
+            unit: rows
+            dimension: uniqueness
+            severity: error
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: card_token
+        logicalType: string
+        physicalType: VARCHAR(64)
+        required: true
+        description: Tokenised card number.
+        quality:
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: merchant_id
+        logicalType: string
+        physicalType: VARCHAR(20)
+        required: true
+        description: Merchant that took the payment.
+      - name: amount
+        logicalType: number
+        physicalType: DECIMAL(18, 2)
+        required: true
+        description: Authorised amount in the transaction currency.
+        quality:
+          - name: Never negative
+            type: sql
+            query: SELECT COUNT(*) FROM ${object} WHERE amount < 0
+            mustBe: 0
+            unit: rows
+            dimension: accuracy
+            severity: error
+      - name: currency
+        logicalType: string
+        physicalType: CHAR(3)
+        description: ISO 4217 currency code.
+        quality:
+          - name: ISO 4217 code
+            metric: invalidValues
+            arguments:
+              pattern: '^[A-Z]{3}$'
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: error
+          - name: Mostly filled
+            metric: nullValues
+            mustBeLessThan: 0.5
+            unit: percent
+            dimension: completeness
+            severity: warning
+      - name: authorised_at
+        logicalType: timestamp
+        physicalType: TIMESTAMP
+        required: true
+        description: When the switch authorised the transaction.

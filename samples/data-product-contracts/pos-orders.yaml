@@ -1,0 +1,66 @@
+# Input port contract (Open Data Contract Standard) for retail-sales: port pos_orders.
+apiVersion: v3.1.0
+kind: DataContract
+id: 6f3a8c1d-0b2e-4d5f-9a67-2c4e6a8b0d11
+name: pos-orders
+version: 1.0.0
+status: active
+domain: Sales
+description:
+  purpose: Orders captured at the point of sale.
+schema:
+  - name: pos_orders
+    physicalName: pos.orders
+    physicalType: table
+    description: One row per order rung up at a till.
+    quality:
+      - name: Has rows
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+    properties:
+      - name: order_id
+        logicalType: string
+        physicalType: VARCHAR(36)
+        required: true
+        primaryKey: true
+        description: Order identifier from the till.
+        quality:
+          - name: No duplicates
+            metric: duplicateValues
+            mustBe: 0
+            unit: rows
+            dimension: uniqueness
+            severity: error
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: store_id
+        logicalType: string
+        physicalType: VARCHAR(10)
+        description: Store that took the order.
+        quality:
+          - name: Mostly filled
+            metric: nullValues
+            mustBeLessThan: 1
+            unit: percent
+            dimension: completeness
+            severity: warning
+      - name: total
+        logicalType: number
+        physicalType: DECIMAL(18, 2)
+        description: Order total.
+        quality:
+          - name: Never negative
+            type: sql
+            query: SELECT COUNT(*) FROM ${object} WHERE total < 0
+            mustBe: 0
+            unit: rows
+            dimension: accuracy
+            severity: error

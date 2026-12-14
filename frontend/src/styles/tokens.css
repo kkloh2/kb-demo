@@ -341,6 +341,14 @@ a:focus-visible {
   margin-bottom: var(--sp-4);
 }
 
+/* In a toolbar the search box is 320px where there's room, and gives way (down to 200px) before
+   the filters and the command wrap onto a second line. */
+.toolbar > .search {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 320px;
+}
+
 /* A panel without a title (e.g. the Spaces list): its main command sits at the right end of the toolbar. */
 .toolbar__action {
   margin-left: auto;

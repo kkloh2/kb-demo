@@ -1,0 +1,80 @@
+# Input port contract (Open Data Contract Standard) for card-payments: port merchant_master.
+apiVersion: v3.1.0
+kind: DataContract
+id: 7d2f9a31-5b7c-4e4f-8c83-1a2b3c4d5e66
+name: merchant-master
+version: 2.0.0
+status: active
+domain: Payments
+description:
+  purpose: Golden record of acquired merchants.
+schema:
+  - name: merchants
+    physicalName: mdm.merchants
+    physicalType: table
+    description: One row per acquired merchant.
+    quality:
+      - name: Has rows
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+    properties:
+      - name: merchant_id
+        logicalType: string
+        physicalType: VARCHAR(20)
+        required: true
+        primaryKey: true
+        description: Merchant identifier.
+        quality:
+          - name: No duplicates
+            metric: duplicateValues
+            mustBe: 0
+            unit: rows
+            dimension: uniqueness
+            severity: error
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: merchant_name
+        logicalType: string
+        physicalType: VARCHAR(200)
+        description: Trading name of the merchant.
+        quality:
+          - name: Mostly filled
+            metric: nullValues
+            mustBeLessThan: 1
+            unit: percent
+            dimension: completeness
+            severity: warning
+      - name: mcc
+        logicalType: string
+        physicalType: CHAR(4)
+        description: Merchant category code.
+        quality:
+          - name: 4-digit MCC
+            metric: invalidValues
+            arguments:
+              pattern: '^[0-9]{4}$'
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: error
+      - name: country
+        logicalType: string
+        physicalType: CHAR(2)
+        description: ISO 3166 country code.
+        quality:
+          - name: ISO 3166 code
+            metric: invalidValues
+            arguments:
+              pattern: '^[A-Z]{2}$'
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: error

@@ -1,0 +1,81 @@
+apiVersion: v3.1.0
+kind: DataContract
+id: 0a1b2c3d-2222-4e5f-8a9b-bbbbbbbbbbbb
+name: customer-master
+version: 2.1.0
+status: active
+domain: customer
+description:
+  purpose: Golden record of retail customers.
+
+servers:
+  - server: prod
+    type: snowflake
+    account: xy12345.ap-southeast-1
+    database: CUSTOMER_DP
+    schema: MASTER
+
+schema:
+  - name: customers
+    physicalName: DIM_CUSTOMER
+    physicalType: table
+    quality:
+      - name: Has rows
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+    properties:
+      - name: customer_id
+        logicalType: string
+        physicalType: VARCHAR(20)
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+        authoritativeDefinitions:
+          - type: businessDefinition
+            url: https://ontology.example.com/fin#Customer
+        quality:
+          - name: No duplicates
+            metric: duplicateValues
+            mustBe: 0
+            unit: rows
+            dimension: uniqueness
+            severity: error
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: segment
+        logicalType: string
+        physicalType: VARCHAR(20)
+        quality:
+          - name: Known values only
+            metric: invalidValues
+            arguments:
+              validValues: [Mass, Premier, Private]
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: warning
+      - name: country_code
+        logicalType: string
+        physicalType: CHAR(2)
+        quality:
+          - name: ISO 3166 code
+            metric: invalidValues
+            arguments:
+              pattern: '^[A-Z]{2}$'
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: error
+
+slaProperties:
+  - property: frequency
+    value: 1
+    unit: d

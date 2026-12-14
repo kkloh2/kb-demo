@@ -1,0 +1,287 @@
+# Table contract (Open Data Contract Standard v3) for the dummy Card payments data product.
+apiVersion: v3.1.0
+kind: DataContract
+id: 9a2e4c71-5b3d-4f8e-8c16-2d7b0e5f9a34
+name: card_payments
+version: 1.0.0
+status: active
+schema:
+  - name: cards
+    description: One row per card issued, active or not.
+    physicalName: payments.cards
+    physicalType: table
+    quality:
+      - name: Has rows
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+    properties:
+      - name: card_id
+        description: Unique id of the card.
+        logicalType: integer
+        physicalType: BIGINT
+        required: true
+        quality:
+          - name: No duplicates
+            metric: duplicateValues
+            mustBe: 0
+            unit: rows
+            dimension: uniqueness
+            severity: error
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: customer_id
+        description: Unique id of the customer.
+        logicalType: integer
+        physicalType: BIGINT
+        required: true
+      - name: masked_pan
+        description: Card number with all but the last 4 digits masked.
+        logicalType: string
+        physicalType: VARCHAR(19)
+        required: true
+        quality:
+          - name: Masked, last 4 digits shown
+            metric: invalidValues
+            arguments:
+              pattern: '^[0-9]{6}[*]{6}[0-9]{4}$|^[*]{12}[0-9]{4}$'
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: error
+      - name: card_type
+        description: Credit or debit.
+        logicalType: string
+        physicalType: VARCHAR(10)
+        required: true
+        quality:
+          - name: Known values only
+            metric: invalidValues
+            arguments:
+              validValues: [CREDIT, DEBIT]
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: error
+      - name: issued_date
+        description: Date the card was issued.
+        logicalType: date
+        physicalType: DATE
+        required: true
+      - name: status
+        description: Active, blocked or closed.
+        logicalType: string
+        physicalType: VARCHAR(12)
+        quality:
+          - name: Known values only
+            metric: invalidValues
+            arguments:
+              validValues: [ACTIVE, BLOCKED, CLOSED]
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: error
+  - name: merchants
+    description: Merchants that card transactions were made at.
+    physicalName: payments.merchants
+    physicalType: table
+    quality:
+      - name: Has rows
+        metric: rowCount
+        mustBeGreaterThan: 0
+        dimension: completeness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+    properties:
+      - name: merchant_id
+        description: Unique id of the merchant.
+        logicalType: integer
+        physicalType: BIGINT
+        required: true
+        quality:
+          - name: No duplicates
+            metric: duplicateValues
+            mustBe: 0
+            unit: rows
+            dimension: uniqueness
+            severity: error
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: merchant_name
+        description: Trading name of the merchant.
+        logicalType: string
+        physicalType: VARCHAR(200)
+        required: true
+      - name: mcc
+        description: Merchant category code (ISO 18245).
+        logicalType: string
+        physicalType: CHAR(4)
+        required: true
+        quality:
+          - name: 4-digit MCC
+            metric: invalidValues
+            arguments:
+              pattern: '^[0-9]{4}$'
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: error
+      - name: country_code
+        description: Country of the merchant (ISO 3166-1 alpha-2).
+        logicalType: string
+        physicalType: CHAR(2)
+        required: true
+        quality:
+          - name: ISO 3166 code
+            metric: invalidValues
+            arguments:
+              pattern: '^[A-Z]{2}$'
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: error
+  - name: transactions
+    description: Every card transaction, approved or declined.
+    physicalName: payments.card_transactions
+    physicalType: table
+    quality:
+      - name: At least 1,000 rows a day
+        metric: rowCount
+        mustBeGreaterThan: 1000
+        dimension: completeness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+      - name: Loaded on time
+        type: sql
+        query: SELECT EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - MAX(transaction_ts))) / 3600 FROM ${object}
+        mustBeLessOrEqualTo: 24
+        unit: hours
+        dimension: timeliness
+        severity: error
+        schedule: 0 6 * * *
+        scheduler: cron
+      - name: Every card exists
+        type: sql
+        query: >-
+          SELECT COUNT(*) FROM ${object} t
+          LEFT JOIN payments.cards o ON o.card_id = t.card_id
+          WHERE o.card_id IS NULL
+        mustBe: 0
+        unit: rows
+        dimension: consistency
+        severity: error
+      - name: Every merchant exists
+        type: sql
+        query: >-
+          SELECT COUNT(*) FROM ${object} t
+          LEFT JOIN payments.merchants o ON o.merchant_id = t.merchant_id
+          WHERE o.merchant_id IS NULL
+        mustBe: 0
+        unit: rows
+        dimension: consistency
+        severity: error
+    properties:
+      - name: transaction_id
+        description: Unique id of the transaction.
+        logicalType: integer
+        physicalType: BIGINT
+        required: true
+        quality:
+          - name: No duplicates
+            metric: duplicateValues
+            mustBe: 0
+            unit: rows
+            dimension: uniqueness
+            severity: error
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+      - name: card_id
+        description: Unique id of the card.
+        logicalType: integer
+        physicalType: BIGINT
+        required: true
+      - name: merchant_id
+        description: Unique id of the merchant.
+        logicalType: integer
+        physicalType: BIGINT
+        required: true
+      - name: transaction_ts
+        description: Date and time of the transaction.
+        logicalType: timestamp
+        physicalType: TIMESTAMP
+        required: true
+      - name: amount
+        description: Transaction amount in the transaction currency.
+        logicalType: number
+        physicalType: DECIMAL(18,2)
+        required: true
+        quality:
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error
+          - name: Never negative
+            type: sql
+            query: SELECT COUNT(*) FROM ${object} WHERE amount < 0
+            mustBe: 0
+            unit: rows
+            dimension: accuracy
+            severity: error
+      - name: currency
+        description: Transaction currency (ISO 4217).
+        logicalType: string
+        physicalType: CHAR(3)
+        required: true
+        quality:
+          - name: ISO 4217 code
+            metric: invalidValues
+            arguments:
+              pattern: '^[A-Z]{3}$'
+            mustBe: 0
+            unit: rows
+            dimension: conformity
+            severity: error
+      - name: channel
+        description: POS, e-commerce or contactless.
+        logicalType: string
+        physicalType: VARCHAR(12)
+        quality:
+          - name: Known values only
+            metric: invalidValues
+            arguments:
+              validValues: [POS, ECOM, CONTACTLESS]
+            mustBeLessThan: 1
+            unit: percent
+            dimension: conformity
+            severity: warning
+      - name: is_declined
+        description: True if the transaction was declined.
+        logicalType: boolean
+        physicalType: BOOLEAN
+        required: true
+        quality:
+          - name: Always filled
+            metric: nullValues
+            mustBe: 0
+            unit: rows
+            dimension: completeness
+            severity: error

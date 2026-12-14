@@ -194,3 +194,35 @@
 .picker__end {
   height: 1px;
 }
+
+/* ---------- Data products (pages/dp) ---------- */
+/* A short list in a table cell (a data product's use cases). */
+.dp-list {
+  margin: 0;
+  padding-left: var(--sp-5);
+}
+
+/* Tags in a table cell (a data product's specification). */
+.dp-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+/* Create data product, Review step: a heading over each table, with room between them. */
+.dp-review + .dp-review {
+  margin-top: 20px;
+}
+
+.dp-review .panel__title {
+  margin-bottom: 8px;
+}
+
+/* A data product's contract tab: a table's columns in the side sheet, scrolling inside it. */
+.dp-columns {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--sp-6);
+  background: var(--bg-surface);
+}
