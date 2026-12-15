@@ -297,7 +297,7 @@ function AddUsersDialog({ token, group, onCancel, onAdded, onSessionEnded }: {
           <p className="admin-message">
             {list.searching
               ? "Nothing matches."
-              : "No one to add. People need to sign in to Enterprise Data & Knowledge Portal once before they can be added."}
+              : "No one to add. People need to sign in to Lumen One once before they can be added."}
           </p>
         ) : (
           <>

@@ -1,4 +1,4 @@
-/** Knowledge bases: SharePoint document libraries synced into Enterprise Data & Knowledge Portal (see backend app/knowledge_bases). */
+/** Knowledge bases: SharePoint document libraries synced into Lumen One (see backend app/knowledge_bases). */
 
 import { listQuery, type ListParams, type Page } from "./paging";
 import { api, apiBlob } from "./http";
@@ -86,7 +86,7 @@ export interface Item {
   error: string | null;
   synced_at: string | null;
   location: string; // where it is in storage: storage_base + path
-  has_local_copy: boolean; // a copy is in Enterprise Data & Knowledge Portal: it can be viewed
+  has_local_copy: boolean; // a copy is in Lumen One: it can be viewed
 }
 
 export interface Run {
@@ -208,7 +208,7 @@ export function bytes(n: number | null | undefined): string {
 
 // --------------------------------------------------------------------------- approval evidence
 
-/** One approval evidence file (kept in Enterprise Data & Knowledge Portal's database, never copied to storage). */
+/** One approval evidence file (kept in Lumen One's database, never copied to storage). */
 export interface ApprovalFile {
   id: string;
   file_name: string;

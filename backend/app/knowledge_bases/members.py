@@ -9,7 +9,7 @@
 
 Owners (knowledge_bases.manage) and platform administrators (knowledge_bases.create at the root)
 see who has access and share it. There is always at least one
-OWNER. Only people with a Enterprise Data & Knowledge Portal account can be picked (signed in once, or added by an
+OWNER. Only people with a Lumen One account can be picked (signed in once, or added by an
 administrator). Every change goes through app.users.access, so it's audited there and a new
 member also gets USER at the Knowledge bases root, to open the module.
 """

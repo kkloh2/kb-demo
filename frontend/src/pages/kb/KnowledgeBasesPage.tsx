@@ -147,7 +147,7 @@ export function KnowledgeBasesPage({ token, onSessionEnded, openItemId }: Module
           <Confirm
             message={
               <>
-                Delete <strong>{deleting.name}</strong>? Its synced copies are removed from Enterprise Data & Knowledge Portal. Nothing changes in
+                Delete <strong>{deleting.name}</strong>? Its synced copies are removed from Lumen One. Nothing changes in
                 SharePoint.
               </>
             }

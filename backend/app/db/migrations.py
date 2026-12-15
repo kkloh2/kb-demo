@@ -87,7 +87,7 @@ def require_head(engine: Engine) -> None:
     current, head = current_revision(engine), head_revision()
     if current != head:
         raise DatabaseNotMigrated(
-            f"The database is at migration {current or '(none)'}, but this version of Enterprise Data & Knowledge Portal needs {head}. "
+            f"The database is at migration {current or '(none)'}, but this version of Lumen One needs {head}. "
             "Run `alembic upgrade head` from backend/ (back up the database first), "
             "or set PORTAL_AUTO_MIGRATE=true."
         )

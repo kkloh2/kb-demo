@@ -364,7 +364,7 @@ function CandidateTable({ kind, token, space, chosen, onPick, onSessionEnded }: 
           {list.searching
             ? "Nothing matches."
             : users
-              ? "No one to add. People need to sign in to Enterprise Data & Knowledge Portal once before they can be added."
+              ? "No one to add. People need to sign in to Lumen One once before they can be added."
               : "No groups to add."}
         </p>
       ) : (

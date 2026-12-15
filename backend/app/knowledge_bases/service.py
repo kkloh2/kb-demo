@@ -65,7 +65,7 @@ def graph_call(fn, *args):
         if e.status == 404:
             raise NotFound("SharePoint can't find that. Check the link.") from None
         if e.status in (401, 403):
-            raise Conflict("SharePoint refused access to that library for Enterprise Data & Knowledge Portal's account.") from None
+            raise Conflict("SharePoint refused access to that library for Lumen One's account.") from None
         raise Conflict(e.message) from None
 
 

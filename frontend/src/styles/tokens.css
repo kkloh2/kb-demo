@@ -470,7 +470,7 @@ a:focus-visible {
    DROPDOWNS — every dropdown, everywhere. New UI must follow it.
 
    1. Always <Select> (components/Select.tsx). It looks like a text field with ChevronIcon (down)
-      12px from the right, and opens Enterprise Data & Knowledge Portal's own list — never the operating system's menu,
+      12px from the right, and opens Lumen One's own list — never the operating system's menu,
       never a bare <select>, never a one-off menu for picking one value.
    2. The field: 40px tall, 1px strong border, the shared radius, 14px text, 12px padding on the
       left and room for the chevron; red border and focus ring when focused or open. In a form

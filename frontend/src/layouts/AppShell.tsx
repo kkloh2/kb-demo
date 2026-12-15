@@ -204,7 +204,7 @@ export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
         <div className="page-head">
           <h1 className="page__title">{module.name}</h1>
         </div>
-        <p className="page__lede">This module isn't available in Enterprise Data & Knowledge Portal's web app yet.</p>
+        <p className="page__lede">This module isn't available in Lumen One's web app yet.</p>
       </div>
     );
   }

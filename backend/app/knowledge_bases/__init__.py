@@ -1,5 +1,5 @@
 """Knowledge bases: SharePoint document libraries whose selected folders and files are synced into
-Enterprise Data & Knowledge Portal's local storage, modelled on Amazon Quick's knowledge bases.
+Lumen One's local storage, modelled on Amazon Quick's knowledge bases.
 
     models.py     knowledge_base, kb_scope, kb_item, kb_sync_run, kb_sync_item
     token.py      where the Microsoft Graph bearer token comes from (pluggable; never stored)

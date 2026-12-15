@@ -1,12 +1,12 @@
 """Sharing a node with people: picking who (used by Knowledge bases and Spaces).
 
     resolve(db, lan_id, group, what)   the user or group to share with (never someone without an
-                                       Enterprise Data & Knowledge Portal account, never someone inactive)
+                                       Lumen One account, never someone inactive)
     all_candidates(db, node)           every active user, then every group, without a role on the node yet
                                        (the caller searches and pages): (type, id, name, detail, size)
     only_viewer(who, roles)            EVERYONE may only be a VIEWER (sharing with everyone makes it public)
 
-Only people with a Enterprise Data & Knowledge Portal account can be picked: they've signed in once, or an administrator
+Only people with a Lumen One account can be picked: they've signed in once, or an administrator
 added them. There's no directory search.
 """
 
@@ -25,7 +25,7 @@ def resolve(db: Session, lan_id: str | None, group: str | None, what: str) -> ac
     if lan_id is not None:
         user = db.scalar(select(User).where(User.lan_id == lan_id.strip().lower()))
         if user is None:
-            raise NotFound(f"{lan_id} doesn't have a Enterprise Data & Knowledge Portal account yet: they need to sign in once first.")
+            raise NotFound(f"{lan_id} doesn't have a Lumen One account yet: they need to sign in once first.")
         if not user.active:
             raise Conflict(f"{user.lan_id} is inactive.")
         return access.Principal(user=user)

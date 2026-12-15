@@ -18,7 +18,7 @@ const STATUSES: ItemStatus[] = ["ADDED", "MODIFIED", "UNMODIFIED", "FAILED", "SK
 const folderOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
 function viewBlock(i: Item): string | null {
-  if (!i.has_local_copy) return "No synced copy in Enterprise Data & Knowledge Portal";
+  if (!i.has_local_copy) return "No synced copy in Lumen One";
   if (!VIEWABLE.test(i.name)) return "Only PDFs, images and text files can be viewed";
   return null;
 }

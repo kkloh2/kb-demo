@@ -70,7 +70,7 @@ def main(out: str) -> None:
     diagram = "\n".join(lines)
     html = f"""<!doctype html>
 <html><head><meta charset="utf-8">
-<title>Enterprise Data &amp; Knowledge Portal ERD</title>
+<title>Lumen One ERD</title>
 <style>body{{margin:0;background:#fff;font-family:'Open Sans',Arial,sans-serif}} #d{{padding:24px;display:inline-block}}</style>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
 </head><body><div id="d"><pre class="mermaid">

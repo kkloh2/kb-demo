@@ -89,7 +89,7 @@ def sync_catalog(db: Session) -> None:
 
     if db.scalar(select(UserGroup).where(UserGroup.kind == GroupKind.EVERYONE)) is None:
         db.add(UserGroup(code=catalog.EVERYONE, name="Everyone", kind=GroupKind.EVERYONE,
-                         description="Every active Enterprise Data & Knowledge Portal user. Built in; it has no member list."))
+                         description="Every active Lumen One user. Built in; it has no member list."))
     db.flush()
     if db.scalar(select(UserGroup).where(UserGroup.kind == GroupKind.ADMINS)) is None:
         db.add(UserGroup(code=catalog.ADMINS, name="Admin", kind=GroupKind.ADMINS,

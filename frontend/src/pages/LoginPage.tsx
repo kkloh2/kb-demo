@@ -82,7 +82,7 @@ export function LoginPage({ notice, onSuccess }: Props) {
       <div className="card">
         <header className="card__header">
           <OcbcLogo />
-          <h1 className="card__title">Enterprise Data & Knowledge Portal</h1>
+          <h1 className="card__title">Lumen One</h1>
         </header>
 
         <form onSubmit={handleSubmit} noValidate>

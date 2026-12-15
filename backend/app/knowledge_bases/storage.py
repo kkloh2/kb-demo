@@ -7,7 +7,7 @@
 
 Getting files from staging to storage is a separate, downstream step ("copy to storage",
 app/knowledge_bases/copy.py): PORTAL_KNOWLEDGE_BASE_COPY_MODE=manual (an external job or an operator
-runs it) or after_sync (Enterprise Data & Knowledge Portal runs it after each successful sync). Every storage target is a
+runs it) or after_sync (Lumen One runs it after each successful sync). Every storage target is a
 placeholder for now, local included: it checks its path and answers "not available yet".
 
 Both paths must sit under an allowed root (PORTAL_KNOWLEDGE_BASE_STAGING_ROOTS and
@@ -188,7 +188,7 @@ class LocalTarget(StorageTarget):
 
 class S3Target(StorageTarget):
     """s3://bucket/prefix (or an S3-compatible store, settings.s3_endpoint_url / s3_region).
-    To build: boto3; credentials from the usual AWS chain, never from Enterprise Data & Knowledge Portal settings.
+    To build: boto3; credentials from the usual AWS chain, never from Lumen One settings.
     mirror_from = upload new/changed objects (compare size + ETag/mtime), delete gone keys;
     open = get_object()["Body"]."""
 

@@ -11,7 +11,7 @@ from tests.knowledge_bases.test_knowledge_bases import _create, fake  # noqa: F4
 def kb(client, login, fake):
     admin = login("admin")
     for lan in ("analyst", "ben"):
-        login(lan)  # they have Enterprise Data & Knowledge Portal accounts once they've signed in
+        login(lan)  # they have Lumen One accounts once they've signed in
     return _create(client, admin, fake, ("+", "/Policies"), sync=False)
 
 

@@ -1,4 +1,4 @@
-"""The Microsoft Graph token: Enterprise Data & Knowledge Portal signs in as an app with a certificate (MSAL client credentials).
+"""The Microsoft Graph token: Lumen One signs in as an app with a certificate (MSAL client credentials).
 
     msal.ConfidentialClientApplication(
         client_id, authority=<authority host>/<tenant id>,

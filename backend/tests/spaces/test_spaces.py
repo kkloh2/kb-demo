@@ -14,7 +14,7 @@ from app.spaces import versions
 @pytest.fixture
 def people(client, login):
     for lan in ("analyst", "ben"):
-        login(lan)  # Enterprise Data & Knowledge Portal accounts exist once they've signed in
+        login(lan)  # Lumen One accounts exist once they've signed in
     return login("admin"), login("analyst"), login("ben")
 
 

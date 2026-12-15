@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     # backend/.env, wherever the server is started from
     model_config = SettingsConfigDict(env_prefix="PORTAL_", env_file=BACKEND_DIR / ".env", extra="ignore")
 
-    app_name: str = "Enterprise Data & Knowledge Portal API"
+    app_name: str = "Lumen One API"
     environment: Literal["development", "test", "production"] = "development"
 
     # Database (SQLite for the demo; any SQLAlchemy URL works)
@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 60
 
     # Sign-in directory (see app/auth/ldap.py). Password policy and account lockout are the
-    # directory's job, not Enterprise Data & Knowledge Portal's.
+    # directory's job, not Lumen One's.
     #   "yaml": a local file stands in for the directory (demo and tests)
     #   "ldap": a real LDAP / Active Directory server, through ldap3
     directory: Literal["yaml", "ldap"] = "yaml"
@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     ldap_search_base: str = ""  # e.g. "DC=corp,DC=example,DC=com"
     ldap_search_filter: str = "(sAMAccountName={lan_id})"  # {lan_id} is escaped
     ldap_timeout_seconds: int = 5
-    # Directory attribute holding each detail Enterprise Data & Knowledge Portal keeps (Active Directory names by default).
+    # Directory attribute holding each detail Lumen One keeps (Active Directory names by default).
     ldap_attribute_display_name: str = "displayName"
     ldap_attribute_email: str = "mail"
     ldap_attribute_department: str = "department"
@@ -68,7 +68,7 @@ class Settings(BaseSettings):
     knowledge_base_staging_roots: list[str] = []
     knowledge_base_storage_roots: list[str] = []
     # Copying staging to storage is a separate step: "manual" (an external job or an operator runs
-    # it) or "after_sync" (Enterprise Data & Knowledge Portal runs it after each successful sync). Placeholders for now.
+    # it) or "after_sync" (Lumen One runs it after each successful sync). Placeholders for now.
     knowledge_base_copy_mode: Literal["manual", "after_sync"] = "manual"
     # Where the in-app file viewer reads: "staging" (local) or "storage" (storage base + path).
     knowledge_base_view_from: Literal["staging", "storage"] = "staging"
@@ -76,7 +76,7 @@ class Settings(BaseSettings):
     s3_region: str = ""
     hdfs_user: str = ""
     graph_base_url: str = "https://graph.microsoft.com/v1.0"
-    # SharePoint access: Enterprise Data & Knowledge Portal signs in to Microsoft Graph as an app with a certificate
+    # SharePoint access: Lumen One signs in to Microsoft Graph as an app with a certificate
     # (msal.ConfidentialClientApplication; see app/knowledge_bases/token.py).
     sharepoint_tenant_id: str = ""
     sharepoint_client_id: str = ""  # the app registration's application (client) id
