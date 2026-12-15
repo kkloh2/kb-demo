@@ -4,7 +4,7 @@ import type { User } from "../api/auth";
 import { ApiError } from "../api/http";
 import { ApprovalsIcon, BookIcon, DatabaseIcon, DocCheckIcon, ModuleIcon, SettingsIcon, ShieldIcon, SpacesIcon } from "../components/Icons";
 import { Sidebar, type NavItem } from "../components/Sidebar";
-import { AdminPage } from "../pages/AdminPage";
+import { AdminSectionPage, ADMIN_SECTIONS, adminSections } from "../pages/AdminPage";
 import { ApprovalsPage } from "../pages/approvals/ApprovalsPage";
 import { DocCheckerPage } from "../pages/doc-checker/DocCheckerPage";
 import { BusinessDomainsPage } from "../pages/dp/BusinessDomainsPage";
@@ -47,13 +47,21 @@ const EXTRA_PAGES: Record<string, { before?: Page[]; after?: Page[] }> = {
   },
 };
 
-const extraPages = (code: string): Page[] => [...(EXTRA_PAGES[code]?.before ?? []), ...(EXTRA_PAGES[code]?.after ?? [])];
+/** A module's pages in the navigation: its own and its EXTRA_PAGES; Administration instead shows each of
+ *  its sections the person may open (Users, Groups, ...), and no page of its own. */
+function modulePages(m: Module, access: MyAccess | null): Page[] {
+  if (m.code === "ADMINISTRATION") return access ? adminSections(access, m).map(({ key, label }) => ({ key, label })) : [];
+  return [...(EXTRA_PAGES[m.code]?.before ?? []), { key: m.code, label: m.name }, ...(EXTRA_PAGES[m.code]?.after ?? [])];
+}
 
-/** The module a navigation page belongs to: its own page, or one of its EXTRA_PAGES. */
-const moduleOf = (modules: Module[], key: string | null) =>
-  key ? modules.find((m) => m.code === key || extraPages(m.code).some((p) => p.key === key)) : undefined;
+/** The module a navigation page belongs to (a module's code counts as its own, even when not shown). */
+const moduleOf = (modules: Module[], access: MyAccess | null, key: string | null) =>
+  key ? modules.find((m) => m.code === key || modulePages(m, access).some((p) => p.key === key)) : undefined;
 
-function navItems(modules: Module[]): NavItem[] {
+/** The page a module opens on: its own, or (Administration) its first section. */
+const firstPage = (m: Module, access: MyAccess | null) => (PAGES[m.code] ? m.code : modulePages(m, access)[0]?.key ?? m.code);
+
+function navItems(modules: Module[], access: MyAccess | null): NavItem[] {
   const out: NavItem[] = [];
   for (const m of modules) {
     const group = NAV_GROUPS.find((g) => g.codes.includes(m.code));
@@ -62,7 +70,7 @@ function navItems(modules: Module[]): NavItem[] {
     } else if (!out.some((i) => i.key === group.key)) {
       const children = group.codes.flatMap((code) => {
         const c = modules.find((x) => x.code === code);
-        return c ? [...(EXTRA_PAGES[c.code]?.before ?? []), { key: c.code, label: c.name }, ...(EXTRA_PAGES[c.code]?.after ?? [])] : [];
+        return c ? modulePages(c, access) : [];
       });
       out.push({ key: group.key, label: group.label, icon: group.icon, children });
     }
@@ -86,7 +94,7 @@ export interface ModulePageProps {
 
 /** The page for each module code. A new module adds its page here. */
 const PAGES: Record<string, (p: ModulePageProps) => ReactNode> = {
-  ADMINISTRATION: (p) => <AdminPage {...p} />,
+  ...Object.fromEntries(ADMIN_SECTIONS.map((s) => [s.key, (p: ModulePageProps) => <AdminSectionPage {...p} section={s.key} />])),
   KNOWLEDGE_BASES: (p) => <KnowledgeBasesPage {...p} />,
   DOC_CHECKER: (p) => <DocCheckerPage {...p} />,
   SPACES: (p) => <SpacesPage {...p} />,
@@ -128,7 +136,11 @@ export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
         setAccess(a);
         setError(null);
         // Keep the current page if its module is still there; otherwise open the first module.
-        setActive((cur) => (moduleOf(a.modules, cur) ? cur : (a.modules[0]?.code ?? null)));
+        setActive((cur) => {
+          const m = moduleOf(a.modules, a, cur);
+          if (m && cur) return cur === m.code ? firstPage(m, a) : cur;
+          return a.modules[0] ? firstPage(a.modules[0], a) : null;
+        });
       })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) sessionEnded.current(err.message);
@@ -148,8 +160,8 @@ export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
     });
   }
 
-  const items = navItems(access?.modules ?? []);
-  const module = moduleOf(access?.modules ?? [], active);
+  const items = navItems(access?.modules ?? [], access);
+  const module = moduleOf(access?.modules ?? [], access, active);
 
   let page: ReactNode = null;
   if (error) {
