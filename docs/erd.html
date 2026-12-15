@@ -64,6 +64,19 @@ erDiagram
     hierarchy_node ||--o{ knowledge_base : "node_id"
     users o|--o{ knowledge_base : "created_by_id"
     users o|--o{ knowledge_base : "updated_by_id"
+    space o|--o{ mkt_listing : "space_id"
+    business_domain o|--o{ mkt_listing : "business_domain_id"
+    hierarchy_node ||--o{ mkt_listing : "node_id"
+    users o|--o{ mkt_listing : "unpublished_by_id"
+    mkt_listing ||--o{ mkt_listing_version : "listing_id"
+    users o|--o{ mkt_listing_version : "submitted_by_id"
+    users o|--o{ mkt_listing_version : "decided_by_id"
+    approval_request o|--o{ mkt_listing_version : "approval_request_id"
+    mkt_listing ||--o{ mkt_subscription : "listing_id"
+    users ||--o{ mkt_subscription : "user_id"
+    users o|--o{ mkt_subscription : "decided_by_id"
+    users o|--o{ mkt_subscription : "ended_by_id"
+    approval_request o|--o{ mkt_subscription : "approval_request_id"
     hierarchy_node ||--o{ node_grant : "node_id"
     role ||--o{ node_grant : "system_code"
     hierarchy_node ||--o{ node_grant : "system_code"
@@ -438,6 +451,45 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
         int updated_by_id FK
+    }
+    mkt_listing {
+        uuid id PK
+        string kind
+        uuid space_id FK, UK
+        uuid business_domain_id FK, UK
+        int node_id FK
+        string status
+        timestamptz published_at
+        timestamptz unpublished_at
+        int unpublished_by_id FK
+        timestamptz created_at
+    }
+    mkt_listing_version {
+        uuid id PK
+        uuid listing_id FK
+        string version
+        string notes
+        string status
+        int submitted_by_id FK
+        timestamptz submitted_at
+        int decided_by_id FK
+        timestamptz decided_at
+        uuid approval_request_id FK
+    }
+    mkt_subscription {
+        uuid id PK
+        uuid listing_id FK
+        int user_id FK
+        string reason
+        string status
+        string version
+        timestamptz requested_at
+        int decided_by_id FK
+        timestamptz decided_at
+        string end_reason
+        int ended_by_id FK
+        timestamptz ended_at
+        uuid approval_request_id FK
     }
     node_grant {
         int id PK

@@ -2,13 +2,15 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { myAccess, type Module, type MyAccess } from "../api/access";
 import type { User } from "../api/auth";
 import { ApiError } from "../api/http";
-import { ApprovalsIcon, BookIcon, DatabaseIcon, DocCheckIcon, ModuleIcon, SettingsIcon, ShieldIcon, SpacesIcon } from "../components/Icons";
+import { ApprovalsIcon, BookIcon, DatabaseIcon, DocCheckIcon, ModuleIcon, SettingsIcon, ShieldIcon, SpacesIcon, StoreIcon } from "../components/Icons";
 import { Sidebar, type NavItem } from "../components/Sidebar";
 import { AdminSectionPage, ADMIN_SECTIONS, adminSections } from "../pages/AdminPage";
 import { ApprovalsPage } from "../pages/approvals/ApprovalsPage";
 import { DocCheckerPage } from "../pages/doc-checker/DocCheckerPage";
 import { BusinessDomainsPage } from "../pages/dp/BusinessDomainsPage";
 import { MonitoringPage } from "../pages/dp/MonitoringPage";
+import { DataProductCatalogPage, KnowledgeProductCatalogPage } from "../pages/marketplace/CatalogPages";
+import { MySubscriptionsPage } from "../pages/marketplace/MySubscriptionsPage";
 import { ProductDashboardPage } from "../pages/dp/ProductDashboardPage";
 import { SpacesPage } from "../pages/spaces/SpacesPage";
 import { KnowledgeBasesPage } from "../pages/kb/KnowledgeBasesPage";
@@ -25,6 +27,7 @@ const ICONS: Record<string, ReactNode> = {
   spaces: <SpacesIcon />,
   approvals: <ApprovalsIcon />,
   database: <DatabaseIcon />,
+  store: <StoreIcon />,
 };
 
 /** Modules listed together under one heading in the navigation panel (only the heading has an icon).
@@ -34,6 +37,7 @@ const NAV_GROUPS = [
   { key: "KNOWLEDGE_PRODUCT_FACTORY", label: "Knowledge Product Factory", icon: <BookIcon />,
     codes: ["SPACES", "KNOWLEDGE_BASES", "DOC_CHECKER"] },
   { key: "DATA_PRODUCT_FACTORY", label: "Data Product Factory", icon: <DatabaseIcon />, codes: ["DATA_PRODUCTS"] },
+  { key: "MARKETPLACE_GROUP", label: "Marketplace", icon: <StoreIcon />, codes: ["MARKETPLACE"] },
   { key: "GOVERNANCE", label: "Governance", icon: <ShieldIcon />, codes: ["ADMINISTRATION", "APPROVALS"] },
 ];
 
@@ -47,10 +51,20 @@ const EXTRA_PAGES: Record<string, { before?: Page[]; after?: Page[] }> = {
   },
 };
 
+/** Modules shown only as their pages, with no page of their own. */
+const ONLY_PAGES: Record<string, Page[]> = {
+  MARKETPLACE: [
+    { key: "DATA_PRODUCT_CATALOG", label: "Data Product Catalog" },
+    { key: "KNOWLEDGE_PRODUCT_CATALOG", label: "Knowledge Product Catalog" },
+    { key: "MY_SUBSCRIPTIONS", label: "My Subscriptions" },
+  ],
+};
+
 /** A module's pages in the navigation: its own and its EXTRA_PAGES; Administration instead shows each of
- *  its sections the person may open (Users, Groups, ...), and no page of its own. */
+ *  its sections the person may open (Users, Groups, ...), and the Marketplace its catalogs (ONLY_PAGES). */
 function modulePages(m: Module, access: MyAccess | null): Page[] {
   if (m.code === "ADMINISTRATION") return access ? adminSections(access, m).map(({ key, label }) => ({ key, label })) : [];
+  if (ONLY_PAGES[m.code]) return ONLY_PAGES[m.code];
   return [...(EXTRA_PAGES[m.code]?.before ?? []), { key: m.code, label: m.name }, ...(EXTRA_PAGES[m.code]?.after ?? [])];
 }
 
@@ -102,6 +116,9 @@ const PAGES: Record<string, (p: ModulePageProps) => ReactNode> = {
   DATA_PRODUCTS: (p) => <ProductDashboardPage {...p} />,
   BUSINESS_DOMAINS: (p) => <BusinessDomainsPage {...p} />,
   PRODUCT_MONITORING: (p) => <MonitoringPage {...p} />,
+  DATA_PRODUCT_CATALOG: (p) => <DataProductCatalogPage {...p} />,
+  KNOWLEDGE_PRODUCT_CATALOG: (p) => <KnowledgeProductCatalogPage {...p} />,
+  MY_SUBSCRIPTIONS: (p) => <MySubscriptionsPage {...p} />,
 };
 
 function readCollapsed(): boolean {

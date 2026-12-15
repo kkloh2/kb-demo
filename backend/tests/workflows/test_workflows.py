@@ -80,7 +80,7 @@ def _status(client, headers, space, doc):
 
 def test_the_default_flow_is_there_and_only_admins_manage_flows(client, people, space):
     admin, analyst, _ = people
-    listed = client.get("/api/workflows", headers=admin).json()["items"]
+    listed = [w for w in client.get("/api/workflows", headers=admin).json()["items"] if w["code"].startswith("SPACES.")]
     assert [(w["code"], w["is_default"], w["latest_version"]) for w in listed] == [(DEFAULT, True, 1)]
     assert [s["id"] for s in listed[0]["steps"]] == ["submit", "review"]
     assert client.get("/api/workflows", headers=analyst).status_code == 403
@@ -187,7 +187,8 @@ def test_running_requests_keep_their_version(client, people, space):
 def test_owners_choose_the_spaces_flow(client, people, space):
     admin, analyst, _ = people
     wf = _create(client, admin, _flow())
-    used = lambda: {w["code"]: w["used_by"] for w in client.get("/api/workflows", headers=admin).json()["items"]}
+    used = lambda: {w["code"]: w["used_by"] for w in client.get("/api/workflows", headers=admin).json()["items"]  # noqa: E731
+                    if w["code"].startswith("SPACES.")}
     assert used() == {DEFAULT: 1, "SPACES.TWO_LEVEL": 0}  # the space chose nothing, so it uses the default
     out = _use(client, admin, space, wf)
     assert used() == {DEFAULT: 0, "SPACES.TWO_LEVEL": 1}

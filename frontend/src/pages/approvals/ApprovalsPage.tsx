@@ -13,6 +13,7 @@ import type { ModulePageProps } from "../../layouts/AppShell";
 import "../../styles/spaces.css";
 import { FileViewer, VIEWABLE } from "../kb/FileViewer";
 import { ApprovalReview } from "./ApprovalReview";
+import { MarketplaceReview } from "./MarketplaceReview";
 import { DECISION_ICON, DecisionDialog } from "./DecisionDialog";
 
 const COLUMNS = { title: {}, kind: {}, by: {}, at: {} };
@@ -180,10 +181,13 @@ export function ApprovalsPage({ token, onAccessChanged, onSessionEnded }: Module
       )}
 
       <Modal open={open !== null} size="large" title="Review" onClose={() => setOpen(null)}>
-        {open && (
+        {open && (open.kind.startsWith("MARKETPLACE_") ? (
+          <MarketplaceReview key={open.id} approval={open} onCancel={() => setOpen(null)}
+            onDecide={(decision) => setDeciding({ decision, items: [open] })} />
+        ) : (
           <ApprovalReview key={open.id} token={token} approval={open} onCancel={() => setOpen(null)}
             onSessionEnded={onSessionEnded} onDecide={(decision) => setDeciding({ decision, items: [open] })} />
-        )}
+        ))}
       </Modal>
 
       <Modal open={deciding !== null}

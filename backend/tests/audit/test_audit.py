@@ -15,7 +15,7 @@ def test_sign_ins_and_changes_are_recorded(client, login):
     actions = [e["action"] for e in reversed(events)]
     # USER of Approvals, Document checker, Knowledge bases, Spaces and Data products to EVERYONE, then the bootstrap
     # admin joins the Admin group
-    assert actions[:7] == ["grant.added"] * 5 + ["user.created", "group.member.added"]
+    assert actions[:8] == ["grant.added"] * 6 + ["user.created", "group.member.added"]
     assert actions[-1] == "user.deactivated" and "user.signed_in" in actions
     assert events[0]["actor"] == "admin" and events[-1]["actor"] is None
 

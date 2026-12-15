@@ -233,7 +233,8 @@ def test_the_inbox_is_paged_searched_and_filtered(client, people, space):
     _submit(client, analyst, other, *_upload(client, analyst, other, "m.pdf").values())
     first = client.get("/api/approvals?page_size=10", headers=ben).json()
     assert (len(first["items"]), first["total"]) == (10, 12)
-    assert [k["code"] for k in first["kinds"]] == ["SPACE_DOCUMENT"]  # every registered kind
+    assert [k["code"] for k in first["kinds"]] == ["SPACE_DOCUMENT", "MARKETPLACE_PUBLISH",
+                                                   "MARKETPLACE_SUBSCRIPTION"]  # every registered kind
     assert client.get("/api/approvals?kind=SPACE_DOCUMENT", headers=ben).json()["total"] == 12
     assert client.get("/api/approvals?kind=OTHER", headers=ben).json()["total"] == 0
     assert client.get("/api/approvals?q=c1", headers=ben).json()["total"] == 1  # c10.pdf

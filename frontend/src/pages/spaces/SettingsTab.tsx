@@ -9,6 +9,7 @@ import { Modal } from "../../components/Modal";
 import { Select } from "../../components/Select";
 import { TextArea } from "../../components/TextArea";
 import { StepsTable } from "../approvals/StepsTable";
+import { MarketplacePanels } from "../marketplace/ListingPanels";
 import { checkFields, MetadataFields } from "./MetadataFields";
 
 type Setting = "name" | "description" | "metadata";
@@ -164,6 +165,8 @@ export function SettingsTab({ token, space, onSaved, onDelete, onSessionEnded }:
             }} />
         )}
       </Modal>
+
+      <MarketplacePanels token={token} kind="KNOWLEDGE" itemId={space.id} name={space.name} onSessionEnded={onSessionEnded} />
     </>
   );
 }

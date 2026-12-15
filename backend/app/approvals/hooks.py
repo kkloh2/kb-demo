@@ -25,8 +25,13 @@ class ApprovalKind:
     code: str  # e.g. "SPACE_DOCUMENT"
     label: str  # e.g. "Document"
     system_code: str  # the source system (audit, and where the subject lives)
-    permission: str  # what a decider holds at the request's node (e.g. spaces.document.approve)
+    # What a decider holds at the request's node (e.g. spaces.document.approve): holding it anywhere shows
+    # the Approvals page. None: it's shown only while something waits for them.
+    permission: str | None
     on_decided: OnDecided
+    # May whoever made or submitted it decide it too? (Not for documents; allowed for the Marketplace's
+    # requests for now.)
+    self_approval: bool = False
 
 
 _kinds: dict[str, ApprovalKind] = {}

@@ -93,7 +93,8 @@
 }
 
 /* Panels stacked in one tab keep the same gap as the tabs above them. */
-.panel + .panel {
+/* Any later panel in the same container, even with something between (e.g. a closed pop-up). */
+.panel ~ .panel {
   margin-top: var(--sp-6);
 }
 

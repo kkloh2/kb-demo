@@ -10,6 +10,7 @@ import { UsersPanel } from "../../components/UsersPanel";
 import { timeAgo } from "../../lib/time";
 import { DpDetail } from "./DpDetail";
 import { BusinessDomainProducts } from "./BusinessDomainProducts";
+import { MarketplacePanels } from "../marketplace/ListingPanels";
 
 type Tab = "products" | "users" | "settings";
 type Setting = "name" | "description";
@@ -163,6 +164,8 @@ function DomainSettings({ token, domain, onSaved, onDelete, onSessionEnded }: {
             onSaved={(d) => { setEditing(null); onSaved(d); }} onSessionEnded={onSessionEnded} />
         )}
       </Modal>
+
+      <MarketplacePanels token={token} kind="DATA" itemId={domain.id} name={domain.name} onSessionEnded={onSessionEnded} />
     </>
   );
 }

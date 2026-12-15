@@ -170,6 +170,16 @@ export const DatabaseIcon = () => (
   </svg>
 );
 
+/** Marketplace (navigation): a shop front, an awning over a door. */
+export const StoreIcon = () => (
+  <svg {...base}>
+    <path d="M4 9.5 5.5 4h13L20 9.5" />
+    <path d="M4 9.5a2.67 2.67 0 0 0 5.33 0 2.67 2.67 0 0 0 5.34 0 2.67 2.67 0 0 0 5.33 0" />
+    <path d="M5.5 11.5V20h13v-8.5" />
+    <path d="M10 20v-5h4v5" />
+  </svg>
+);
+
 /** A table (a data product's contract table): a grid with a header row. */
 export const TableIcon = () => (
   <svg {...base}>

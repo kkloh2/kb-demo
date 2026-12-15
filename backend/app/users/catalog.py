@@ -30,6 +30,7 @@ class SystemCode(StrEnum):
     SPACES = "SPACES"
     APPROVALS = "APPROVALS"
     DATA_PRODUCTS = "DATA_PRODUCTS"
+    MARKETPLACE = "MARKETPLACE"
 
 
 class P(StrEnum):
@@ -55,6 +56,8 @@ class P(StrEnum):
     DP_CREATE = "data_products.create"
     DP_VIEW = "data_products.view"
     DP_MANAGE = "data_products.manage"
+
+    MARKETPLACE_USE = "marketplace.use"
 
     SPACES_USE = "spaces.use"
     SPACE_CREATE = "spaces.create"
@@ -228,6 +231,21 @@ SYSTEMS: list[SystemDef] = [
                         "something (e.g. checkers of a space).", (P.APPROVALS_USE,)),
             ),
         },
+        everyone_role="USER",
+    ),
+    SystemDef(
+        code=SystemCode.MARKETPLACE,
+        name="Marketplace",
+        icon="store",
+        nav_order=23,  # after Data Product Factory (22), before Approvals (25): its group sits there
+        levels={ROOT: None},
+        permissions={P.MARKETPLACE_USE: "Open the Marketplace: the Data Product Catalog and Knowledge Product Catalog"},
+        roles={
+            ROOT: (
+                RoleDef("USER", "User", "Browses the Data Product Catalog and Knowledge Product Catalog.", (P.MARKETPLACE_USE,)),
+            ),
+        },
+        admin_permissions=(P.MARKETPLACE_USE,),  # the Admin group approves publishing (a workflow step: app.marketplace)
         everyone_role="USER",
     ),
 ]

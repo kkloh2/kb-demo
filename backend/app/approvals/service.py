@@ -180,14 +180,15 @@ def _roles_by_node(db: Session, user: User) -> dict[str, set[int]]:
 
 
 def _waiting_for(db: Session, user: User):
-    """Open tasks the person may decide now: theirs by role, node and group; not their own; not a
-    later step of a round they already decided."""
+    """Open tasks the person may decide now: theirs by role, node and group; not their own (unless
+    the kind allows self-approval); not a later step of a round they already decided."""
     roles = _roles_by_node(db, user)
     if not roles:
         return None
     by_role = or_(*[(ApprovalTask.role_code == r) & ApprovalTask.node_id.in_(ids) for r, ids in roles.items()])
     groups = access.group_ids_of(db, user)
     submitted_a_round = select(ApprovalTask.request_id).where(ApprovalTask.submitted_by_id == user.id)
+    self_ok = [k.code for k in hooks.kinds() if k.self_approval]
     decided = (select(ApprovalDecision.id).where(ApprovalDecision.request_id == ApprovalTask.request_id,
                                                  ApprovalDecision.round == ApprovalTask.round,
                                                  ApprovalDecision.decided_by_id == user.id).exists())
@@ -197,8 +198,8 @@ def _waiting_for(db: Session, user: User):
         .join(HierarchyNode, HierarchyNode.id == ApprovalTask.node_id)
         .where(ApprovalTask.status == TaskStatus.OPEN.value, by_role, HierarchyNode.deleted_at.is_(None),
                ApprovalTask.group_id.is_(None) | ApprovalTask.group_id.in_(groups),
-               ApprovalRequest.maker_id.is_(None) | (ApprovalRequest.maker_id != user.id),
-               ApprovalRequest.id.not_in(submitted_a_round), ~decided)
+               ApprovalRequest.kind.in_(self_ok) | ((ApprovalRequest.maker_id.is_(None) | (ApprovalRequest.maker_id != user.id))
+                                                    & ApprovalRequest.id.not_in(submitted_a_round)), ~decided)
     )
 
 
@@ -210,7 +211,7 @@ def inbox(db: Session, user: User) -> list[tuple[ApprovalTask, ApprovalRequest]]
 def can_decide(db: Session, user: User) -> bool:
     """Holds a kind's deciding permission somewhere (e.g. a checker of a space), or something is
     waiting for them now (e.g. a workflow step for owners)."""
-    wanted = {k.permission for k in hooks.kinds()}
+    wanted = {k.permission for k in hooks.kinds() if k.permission}
     if user.active and any(a.permissions & wanted for a in access.nodes_of(db, user) if a.node.deleted_at is None):
         return True
     q = _waiting_for(db, user)
