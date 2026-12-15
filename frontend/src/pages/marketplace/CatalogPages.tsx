@@ -9,11 +9,14 @@ import { BookIcon, ChevronIcon, DatabaseIcon, SearchIcon, SendIcon } from "../..
 import { Modal } from "../../components/Modal";
 import { Pager } from "../../components/Pager";
 import { useServerList } from "../../components/ServerList";
-import { SortHeader } from "../../components/Sort";
+import { Select } from "../../components/Select";
 import { TextArea } from "../../components/TextArea";
 import type { ModulePageProps } from "../../layouts/AppShell";
 import "../../styles/kb.css";
 import { score, SubscriptionPill } from "./pills";
+
+/** The quality bar's colour: good (90+), fair (75+), poor; none when not checked. */
+const tone = (q: number | null) => (q == null ? "none" : q >= 90 ? "ok" : q >= 75 ? "warn" : "bad");
 
 /** "14 Dec 2026" in the viewer's time zone. */
 const day = (iso: string | null) =>
@@ -28,14 +31,14 @@ export const DataProductCatalogPage = (p: ModulePageProps) => <CatalogPage {...p
 /** Marketplace: the knowledge products people can find and subscribe to (published spaces). */
 export const KnowledgeProductCatalogPage = (p: ModulePageProps) => <CatalogPage {...p} kind="KNOWLEDGE" />;
 
-/** A catalog: its published listings (paged, searched and sorted on the server); a row opens one. */
+/** A catalog: its published listings as cards (paged, searched and sorted on the server); a card opens one. */
 function CatalogPage({ token, onSessionEnded, kind }: ModulePageProps & { kind: CatalogKind }) {
   const [open, setOpen] = useState<CatalogItem | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
   const { error, fail } = useErrors(onSessionEnded);
   const columns = { name: {}, version: {}, published: { desc: true }, subscribers: { desc: true }, quality: { desc: true } };
   const list = useServerList((p) => listCatalog(token, kind, p), columns, { key: "name", dir: "asc" }, fail, { open: open?.id ?? null });
-  const { rows, sort, toggle, pager } = list;
+  const { rows, sort, pager } = list;
   const back = useCallback(() => setOpen(null), []);
   const gone = useCallback(() => { setOpen(null); setNotice(warn("That's no longer in the Marketplace.")); }, []);
   const title = CATALOG_LABEL[kind];
@@ -50,57 +53,62 @@ function CatalogPage({ token, onSessionEnded, kind }: ModulePageProps & { kind: 
       </div>
       <Alert tone={notice?.tone} onClose={() => setNotice(null)}>{notice?.text}</Alert>
 
-      <section className="panel" aria-label={title}>
-        <div className="toolbar">
-          <label className="search">
-            <SearchIcon />
-            <input type="search" value={list.query} onChange={(e) => list.setQuery(e.target.value)}
-              placeholder={`Search ${kind === "DATA" ? "data" : "knowledge"} products`} aria-label={`Search ${title}`} />
-          </label>
-        </div>
-        {error ? (
-          <ErrorMessage>{error}</ErrorMessage>
-        ) : list.data === null ? (
-          <p className="admin-message">Loading the catalog…</p>
-        ) : list.total === 0 ? (
-          <p className="admin-message">{list.searching ? "Nothing matches." : "Nothing in the catalog yet."}</p>
-        ) : (
-          <>
-            <table className="data-table">
-              <colgroup>
-                <col />
-                <col style={{ width: "120px" }} />
-                <col style={{ width: "140px" }} />
-                <col style={{ width: "152px" }} />
-                {kind === "DATA" && <col style={{ width: "164px" }} />}
-              </colgroup>
-              <thead>
-                <tr>
-                  <SortHeader label="Name" sortKey="name" sort={sort} onSort={toggle} />
-                  <SortHeader label="Version" sortKey="version" sort={sort} onSort={toggle} />
-                  <SortHeader label="Published" sortKey="published" sort={sort} onSort={toggle} />
-                  <SortHeader label="Subscribers" sortKey="subscribers" sort={sort} onSort={toggle} />
-                  {kind === "DATA" && <SortHeader label="Quality score" sortKey="quality" sort={sort} onSort={toggle} />}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((c) => (
-                  <tr key={c.id} className="row--link" tabIndex={0} aria-label={`Open ${c.name}`}
-                    onClick={() => { setNotice(null); setOpen(c); }}
-                    onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && setOpen(c)}>
-                    <td className="truncate">{c.name}</td>
-                    <td className="truncate">{c.version}</td>
-                    <td>{day(c.published_at)}</td>
-                    <td>{c.subscribers}</td>
-                    {kind === "DATA" && <td className={c.quality == null ? "muted" : undefined}>{score(c.quality)}</td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <Pager {...pager} />
-          </>
-        )}
-      </section>
+      <div className="toolbar toolbar--bare">
+        <label className="search">
+          <SearchIcon />
+          <input type="search" value={list.query} onChange={(e) => list.setQuery(e.target.value)}
+            placeholder={`Search ${kind === "DATA" ? "data" : "knowledge"} products`} aria-label={`Search ${title}`} />
+        </label>
+        <label className="filter">
+          <span className="visually-hidden">Sort by</span>
+          <Select value={`${sort.key}:${sort.dir}`} onChange={(e) => {
+            const [key, dir] = e.target.value.split(":") as [keyof typeof columns, "asc" | "desc"];
+            list.sortBy(key, dir);
+          }}>
+            <option value="name:asc">Name</option>
+            <option value="subscribers:desc">Most subscribed</option>
+            <option value="published:desc">Newest</option>
+            {kind === "DATA" && <option value="quality:desc">Highest quality</option>}
+          </Select>
+        </label>
+      </div>
+      {error ? (
+        <ErrorMessage>{error}</ErrorMessage>
+      ) : list.data === null ? (
+        <p className="admin-message">Loading the catalog…</p>
+      ) : list.total === 0 ? (
+        <section className="panel"><p className="admin-message">{list.searching ? "Nothing matches." : "Nothing in the catalog yet."}</p></section>
+      ) : (
+        <>
+          <ul className="card-grid" aria-label={title}>
+            {rows.map((c) => (
+              <li key={c.id}>
+                <button type="button" className="product-card" onClick={() => { setNotice(null); setOpen(c); }}>
+                  <span className="product-card__head">
+                    <span className="product-card__icon" aria-hidden="true">{kind === "DATA" ? <DatabaseIcon /> : <BookIcon />}</span>
+                    <span className="product-card__titles">
+                      <span className="product-card__name">{c.name}</span>
+                      <span className="product-card__meta">v{c.version} · {day(c.published_at)}</span>
+                    </span>
+                    {c.my_subscription && OPEN.includes(c.my_subscription.status) && <SubscriptionPill status={c.my_subscription.status} />}
+                  </span>
+                  <span className={c.description ? "product-card__desc" : "product-card__desc muted"}>{c.description || "No description."}</span>
+                  <span className="product-card__foot">
+                    {kind === "DATA" && (
+                      <span className="product-card__quality">
+                        <span className="product-card__quality-row"><span>Quality score</span><strong>{score(c.quality)}</strong></span>
+                        <span className="meter"><span className={`meter__bar meter__bar--${tone(c.quality)}`} style={{ width: `${c.quality ?? 0}%` }} /></span>
+                      </span>
+                    )}
+                    <span className="product-card__subs">{c.subscribers} {c.subscribers === 1 ? "subscriber" : "subscribers"}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <Pager {...pager} />
+        </>
+      )}
     </div>
   );
 }
@@ -160,6 +168,13 @@ function CatalogItemPage({ token, item, onBack, onGone, onSessionEnded }: {
             )}
           </div>
         </div>
+        {x.description && <p className="detail-head__desc">{x.description}</p>}
+        <p className="detail-head__meta">
+          <span className="pill pill--ok">Published · v{x.version}</span>
+          {d && d.owners.length > 0 && <span>Owned by {d.owners.join(", ")}</span>}
+          <span>Published {day(x.published_at)}</span>
+          <span>{x.subscribers} {x.subscribers === 1 ? "subscriber" : "subscribers"}</span>
+        </p>
       </header>
       <Alert tone={notice?.tone} onClose={() => setNotice(null)}>{notice?.text}</Alert>
       {error && <ErrorMessage>{error}</ErrorMessage>}
@@ -168,7 +183,7 @@ function CatalogItemPage({ token, item, onBack, onGone, onSessionEnded }: {
         <div className="panel__head">
           <h2 id="mkt-about-title" className="panel__title">About</h2>
         </div>
-        <table className="data-table">
+        <table className="data-table data-table--fields">
           <colgroup>
             <col style={{ width: "34%" }} />
             <col />

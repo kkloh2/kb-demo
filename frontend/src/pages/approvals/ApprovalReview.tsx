@@ -110,7 +110,7 @@ export function ApprovalReview({ token, approval, onCancel, onDecide, onSessionE
                 ) : doc.metadata.length === 0 ? (
                   <p className="admin-message">No metadata.</p>
                 ) : (
-                  <table className="data-table">
+                  <table className="data-table data-table--fields">
                     <colgroup>
                       <col style={{ width: "34%" }} />
                       <col />

@@ -69,7 +69,7 @@ export function DpSettings({ token, dp, onSaved, onDelete, onSessionEnded }: {
             Delete data product
           </button>
         </div>
-        <table className="data-table">
+        <table className="data-table data-table--fields">
           <colgroup>
             <col style={{ width: "34%" }} />
             <col />

@@ -11,17 +11,9 @@ function initials(name: string) {
     .join("");
 }
 
-interface Props {
-  user: User;
-  collapsed: boolean;
-  onSignOut: () => void;
-}
-
-/**
- * Account control at the bottom of the sidebar: avatar, name and job title.
- * Clicking it opens a popover with the user's name, email and Sign out.
- */
-export function UserMenu({ user, collapsed, onSignOut }: Props) {
+/** The account control at the right of the top bar: the avatar opens a popover with the name, job title,
+ *  email and Sign out. */
+export function UserMenu({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -44,36 +36,21 @@ export function UserMenu({ user, collapsed, onSignOut }: Props) {
 
   return (
     <div className="user-menu" ref={rootRef}>
-      <button
-        type="button"
-        className="user-trigger"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={collapsed ? `Account: ${user.display_name}` : undefined}
-        onClick={() => setOpen((o) => !o)}
-      >
+      <button type="button" className="user-trigger" aria-haspopup="menu" aria-expanded={open}
+        aria-label={`Account: ${user.display_name}`} onClick={() => setOpen((o) => !o)}>
         <span className="avatar" aria-hidden>
           {initials(user.display_name)}
         </span>
-        <span className="user__info">
-          <span className="user__name">{user.display_name}</span>
-          <span className="user__meta">{user.title}</span>
-        </span>
       </button>
-
       {open && (
         <div className="popover" role="menu" aria-label="Account">
           <div className="popover__header">
             <p className="popover__name">{user.display_name}</p>
+            {user.title && <p className="popover__meta">{user.title}</p>}
             <p className="popover__email">{user.email}</p>
           </div>
           <div className="popover__section">
-            <button
-              type="button"
-              role="menuitem"
-              className="popover__item"
-              onClick={onSignOut}
-            >
+            <button type="button" role="menuitem" className="popover__item" onClick={onSignOut}>
               <SignOutIcon />
               Sign out
             </button>

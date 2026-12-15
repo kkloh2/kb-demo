@@ -315,3 +315,79 @@ export const RestoreIcon = () => (
   </svg>
 );
 
+
+/* ---------- Navigation: one icon per page (see AppShell's PAGE_ICONS) ---------- */
+
+/** Business Domains: a globe. */
+export const GlobeIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" />
+  </svg>
+);
+
+/** Product Dashboard: four tiles. */
+export const GridIcon = () => (
+  <svg {...base}>
+    <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+    <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+    <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+    <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+  </svg>
+);
+
+/** Product Monitoring: a line going up. */
+export const TrendIcon = () => (
+  <svg {...base}>
+    <path d="M3 17l6-6 4 4 8-8" />
+    <path d="M15 7h6v6" />
+  </svg>
+);
+
+/** Knowledge Product Catalog: books on a shelf. */
+export const LibraryIcon = () => (
+  <svg {...base}>
+    <path d="M5 4v16M9 4v16M13 5l4 15" />
+    <path d="M3 20h18" />
+  </svg>
+);
+
+/** My Subscriptions: a bookmark. */
+export const BookmarkIcon = () => (
+  <svg {...base}>
+    <path d="M6 4h12v17l-6-4-6 4z" />
+  </svg>
+);
+
+/** Users: one person. */
+export const UserIcon = () => (
+  <svg {...base}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21c0-4 3.6-7 8-7s8 3 8 7" />
+  </svg>
+);
+
+/** Roles: a key. */
+export const KeyIcon = () => (
+  <svg {...base}>
+    <circle cx="8" cy="15" r="4" />
+    <path d="M11 12l9-9M16 7l3 3" />
+  </svg>
+);
+
+/** Workflows: steps joined by a line. */
+export const FlowIcon = () => (
+  <svg {...base}>
+    <rect x="3" y="4" width="6" height="5" rx="1" />
+    <rect x="15" y="15" width="6" height="5" rx="1" />
+    <path d="M6 9v4a2 2 0 0 0 2 2h7" />
+  </svg>
+);
+
+/** Audit: a clock turning back. */
+export const HistoryIcon = () => (
+  <svg {...base}>
+    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+    <path d="M3 3v5h5M12 7v5l3 2" />
+  </svg>
+);

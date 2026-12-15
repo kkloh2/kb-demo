@@ -268,7 +268,7 @@ export function ReportsTab({ token, kb, runs, error, runId, onPick, onSessionEnd
           </label>
         </div>
         {run.error && <Alert>{run.error}</Alert>}
-        <table className="data-table">
+        <table className="data-table data-table--fields">
           <colgroup>
             <col style={{ width: "34%" }} />
             <col />

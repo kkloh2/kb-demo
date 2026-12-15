@@ -2,7 +2,8 @@
 
 /* ---------- Page (see PAGES in tokens.css) ---------- */
 .page {
-  padding: var(--sp-10) 64px var(--sp-12);
+  max-width: 1280px;
+  padding: 28px 32px var(--sp-12);
 }
 
 .page-head {
@@ -10,18 +11,18 @@
   align-items: center;
   gap: var(--sp-3);
   min-height: 40px;
-  margin-bottom: var(--sp-6);
+  margin-bottom: 20px;
 }
 
 .page__title {
   overflow: hidden;
   margin: 0;
-  font-size: var(--fs-xl);
+  font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.01em;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--text-primary);
+  color: var(--text-heading);
 }
 
 .page-head__actions {
@@ -40,20 +41,20 @@
 /* ---------- Tabs ---------- */
 .tabs {
   display: flex;
-  gap: var(--sp-1);
-  margin-bottom: var(--sp-6);
-  border-bottom: 1px solid var(--border-strong);
+  gap: var(--sp-6);
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
 }
 
 .tab {
   position: relative;
-  height: 44px;
-  padding: 0 var(--sp-5);
+  height: 42px;
+  padding: 0;
   border: 0;
   background: transparent;
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-secondary);
   white-space: nowrap; /* a label stays on one line */
   cursor: pointer;
@@ -64,8 +65,8 @@
 }
 
 .tab[aria-selected="true"] {
-  font-weight: 700;
-  color: var(--text-primary);
+  font-weight: 600;
+  color: var(--text-heading);
 }
 
 .tab[aria-selected="true"]::after {
@@ -74,7 +75,7 @@
   right: 0;
   bottom: -1px;
   left: 0;
-  height: 3px;
+  height: 2px;
   background: var(--brand-red);
 }
 
@@ -86,16 +87,16 @@
 
 /* ---------- Panel ---------- */
 .panel {
-  padding: var(--sp-6) var(--sp-6) var(--sp-4);
+  padding: 20px 20px var(--sp-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
 }
 
 /* Panels stacked in one tab keep the same gap as the tabs above them. */
 /* Any later panel in the same container, even with something between (e.g. a closed pop-up). */
 .panel ~ .panel {
-  margin-top: var(--sp-6);
+  margin-top: 20px;
 }
 
 .panel__head {
@@ -103,14 +104,14 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--sp-6);
-  margin-bottom: var(--sp-5);
+  margin-bottom: var(--sp-4);
 }
 
 .panel__title {
   margin: 0 0 var(--sp-1);
-  font-size: var(--fs-lg);
-  font-weight: 700;
-  color: var(--text-primary);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-heading);
 }
 
 /* ---------- Table ---------- */
@@ -135,30 +136,58 @@
 
 .data-table th {
   position: relative;
-  height: 44px;
-  border-bottom: 1px solid var(--border-strong);
-  font-weight: 700;
-  color: var(--text-primary);
+  height: 40px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
 .data-table th:not(:last-child)::after {
   content: "";
   position: absolute;
-  top: 25%;
+  top: 30%;
   right: 0;
-  height: 50%;
-  border-right: 1px solid var(--border-strong);
+  height: 40%;
+  border-right: 1px solid var(--border);
 }
 
 .data-table td {
-  height: 56px;
-  border-bottom: 1px solid var(--border);
+  height: 52px;
+  border-bottom: 1px solid var(--gray-100);
   color: var(--text-primary);
 }
 
+.data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
 .data-table tbody tr:hover {
-  background: var(--gray-050);
+  background: #fafafb;
+}
+
+/* A record's details as label / value rows (was "Field | Value"): its header stays for screen readers
+   only, labels in grey, no hover. A third column holds a row's edit button. */
+.data-table--fields thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.data-table--fields td {
+  height: 46px;
+}
+
+.data-table--fields td:first-child {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.data-table--fields tbody tr:hover {
+  background: transparent;
 }
 
 /* Cells that wrap onto more lines: same 56px rows, growing only when the text needs it. */
@@ -226,14 +255,14 @@
 .btn-secondary {
   display: inline-flex;
   align-items: center;
-  height: 40px;
-  padding: 0 var(--sp-5);
-  border: 1px solid var(--text-primary);
+  height: 36px;
+  padding: 0 var(--sp-4);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--bg-surface);
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text-primary);
   cursor: pointer;
 }
@@ -255,7 +284,7 @@
   max-height: calc(100vh - 48px);
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
   box-shadow: 0 24px 64px rgba(16, 24, 40, 0.24);
   color: var(--text-primary);
@@ -502,15 +531,15 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  height: 40px;
-  padding: 0 var(--sp-5);
+  height: 36px;
+  padding: 0 var(--sp-4);
   border: 1px solid var(--brand-red);
   border-radius: var(--radius);
   background: var(--brand-red);
   color: var(--white);
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s;
@@ -529,15 +558,15 @@
 .btn-danger {
   display: inline-flex;
   align-items: center;
-  height: 40px;
-  padding: 0 var(--sp-5);
+  height: 36px;
+  padding: 0 var(--sp-4);
   border: 1px solid var(--danger);
   border-radius: var(--radius);
   background: var(--danger);
   color: var(--white);
   font: inherit;
   font-size: var(--fs-sm);
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -710,8 +739,8 @@
 /* ---------- Status pills (one tone per meaning) ---------- */
 .pill {
   display: inline-block;
-  padding: 1px var(--sp-2);
-  border-radius: var(--radius);
+  padding: 2px 10px;
+  border-radius: 999px;
   font-size: var(--fs-xs);
   font-weight: 600;
   white-space: nowrap;
@@ -786,21 +815,13 @@
   gap: var(--sp-1);
   min-height: 92px;
   overflow: hidden;
-  padding: var(--sp-5) var(--sp-6);
+  padding: 18px 20px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--bg-surface);
 }
 
-.stat::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 4px;
-  background: var(--brand-red);
-}
+
 
 .stat__value {
   overflow: hidden;
@@ -809,7 +830,7 @@
   font-size: var(--fs-xl);
   font-weight: 700;
   line-height: 1.2;
-  color: var(--text-primary);
+  color: var(--text-heading);
 }
 
 .stat__label {
@@ -982,7 +1003,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  margin: 0 0 var(--sp-6) calc(-1 * var(--sp-2));
+  margin: 0 0 var(--sp-4) calc(-1 * var(--sp-2));
   padding: var(--sp-1) var(--sp-2);
   border: 0;
   border-radius: var(--radius);
@@ -1008,23 +1029,45 @@
   height: var(--icon-sm);
 }
 
+/* One item's header (direction A): the icon tile pinned top-left; beside it the title, then the
+   description and the meta line stacked close under it; the commands top-right. */
 .detail-head {
-  margin-bottom: var(--sp-8);
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "icon title actions"
+    ".    desc  ."
+    ".    meta  .";
+  column-gap: var(--sp-4);
+  align-items: start;
+  margin-bottom: var(--sp-6);
 }
 
+/* The title row's parts take their own places in the grid above. */
 .detail-head .page-head {
-  margin-bottom: 0;
+  display: contents;
+}
+
+.detail-head .page__title {
+  grid-area: title;
+  line-height: 48px; /* centred on the icon tile */
+}
+
+.detail-head .page-head__actions {
+  grid-area: actions;
+  align-self: start;
+  margin-top: 6px;
 }
 
 .detail-head__icon {
+  grid-area: icon;
   display: grid;
-  flex: none;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius);
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-lg);
   background: var(--brand-red-050);
-  color: var(--brand-red);
+  color: var(--brand-red-600);
 }
 
 .detail-head__icon svg {
@@ -1033,19 +1076,23 @@
 }
 
 .detail-head__desc {
-  margin: var(--sp-3) 0 0;
-  font-size: var(--fs-md);
+  grid-area: desc;
+  max-width: 720px;
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
   color: var(--text-secondary);
 }
 
-/* Status chip first, then small grey facts, as on document-views ("Owner  Updated just now"). */
+/* Status chip first, then small grey facts ("[Ready] Last synced 2 hours ago · Manual"). */
 .detail-head__meta {
+  grid-area: meta;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--sp-1) var(--sp-2);
-  margin: var(--sp-3) 0 0;
-  font-size: var(--fs-xs);
+  gap: var(--sp-1) var(--sp-3);
+  margin: var(--sp-2) 0 0;
+  font-size: 13px;
   color: var(--text-muted);
 }
 
@@ -1168,6 +1215,31 @@
   color: var(--text-muted);
 }
 
+/* A page's own drop zone (Document Checker): a card of its own, not inside a panel. */
+.drop-zone--page {
+  min-height: 200px;
+  margin-bottom: 20px;
+  border-color: var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+
+.drop-zone__icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: var(--sp-1);
+  border-radius: var(--radius-lg);
+  background: var(--brand-red-050);
+  color: var(--brand-red-600);
+}
+
+.drop-zone__icon svg {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+}
+
 .drop-zone--over {
   border-color: var(--brand-red);
   background: var(--brand-red-050);
@@ -1199,4 +1271,169 @@
   place-items: center;
   min-width: 24px;
   color: var(--text-muted);
+}
+
+/* ---------- Cards: a catalog's products (Marketplace) ---------- */
+/* A toolbar on the page itself, above cards (not inside a panel). */
+.toolbar--bare {
+  margin-bottom: var(--sp-4);
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--sp-4);
+  margin: 0 0 var(--sp-4);
+  padding: 0;
+  list-style: none;
+}
+
+.card-grid > li {
+  display: flex;
+}
+
+.product-card {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  font: inherit;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow 0.15s, border-color 0.15s;
+}
+
+.product-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-hover);
+}
+
+.product-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.product-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.product-card__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--brand-red-050);
+  color: var(--brand-red-600);
+}
+
+.product-card__icon svg {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+}
+
+.product-card__titles {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.product-card__name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-heading);
+}
+
+.product-card__meta {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+/* Two lines of the description, then an ellipsis; the same height on every card. */
+.product-card__desc {
+  display: -webkit-box;
+  min-height: 39px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.product-card__foot {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--sp-3);
+  margin-top: auto;
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--gray-100);
+}
+
+.product-card__quality {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.product-card__quality-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--fs-xs);
+  color: var(--text-secondary);
+}
+
+.product-card__quality-row strong {
+  color: var(--text-heading);
+}
+
+.product-card__subs {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+/* A thin bar for a percentage (e.g. a quality score). */
+.meter {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--gray-100);
+}
+
+.meter__bar {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+.meter__bar--ok {
+  background: #1f8a4c;
+}
+
+.meter__bar--warn {
+  background: #d98b00;
+}
+
+.meter__bar--bad {
+  background: var(--brand-red-600);
+}
+
+.meter__bar--none {
+  background: transparent;
 }

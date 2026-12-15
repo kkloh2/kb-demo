@@ -88,6 +88,8 @@ export function useServerList<T, K extends string, E extends object = object>(
     loading,
     sort,
     toggle,
+    /** Sort by a column in a direction (e.g. from a "Sort by" menu), from the first page. */
+    sortBy: useCallback((key: K, dir: SortDir) => { setSort({ key, dir }); setPage(1); }, []),
     query,
     setQuery: setQueryState,
     searching: search.trim() !== "",

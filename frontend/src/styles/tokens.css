@@ -15,18 +15,19 @@
   --gray-900: #1f2328;
   --gray-700: #4b5563;
   --gray-500: #6b7280;
-  --gray-300: #d1d5db;
-  --gray-200: #e5e7eb;
-  --gray-100: #f3f4f6;
-  --gray-050: #f9fafb;
+  --gray-300: #dcdce2;
+  --gray-200: #ececef;
+  --gray-100: #f1f1f4;
+  --gray-050: #f7f7f8;
   --white: #ffffff;
 
   /* Semantic */
   --bg-page: var(--gray-050);
   --bg-surface: var(--white);
-  --text-primary: #333333;
-  --text-secondary: #555555;
-  --text-muted: #757575;
+  --text-heading: #1d1d1f; /* page and panel titles */
+  --text-primary: #2b2b2e;
+  --text-secondary: #5a5a62;
+  --text-muted: #6b6b72; /* 5.2:1 on white */
   --border: var(--gray-200);
   --border-strong: var(--gray-300);
   --focus-ring: 0 0 0 3px rgba(237, 28, 36, 0.25);
@@ -49,7 +50,9 @@
   --icon-lg: 20px; /* navigation: sidebar modules, brand toggle */
 
   /* Shape & depth */
-  --radius: 6px; /* the only corner radius: buttons, inputs, cards, panels, menus, tiles */
+  --radius: 8px; /* controls: buttons, inputs, menus, chips' containers */
+  --radius-lg: 12px; /* surfaces: panels, cards, tiles, pop-ups */
+  --shadow-hover: 0 4px 16px rgba(20, 20, 30, 0.08); /* a card under the pointer */
   --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04),
     0 12px 32px rgba(16, 24, 40, 0.08);
 
@@ -90,7 +93,7 @@ body {
    BUTTONS — the standard for every page. New UI must follow it; don't invent new kinds.
 
    1. Command buttons: .btn-primary (the one main action), .btn-secondary, .btn-danger.
-      40px tall, label in 14px bold, a 16px icon BEFORE the label, 8px between them, never
+      36px tall, label in 14px semibold, a 16px icon BEFORE the label, 8px between them, never
       wrapping. The icon side gets 12px padding (the glyph has blank space of its own), the
       other side 20px. Every command that does something has its icon (Add = plus, Save =
       check, Delete/Remove = trash, Deactivate/Reactivate = person, Sync = arrows). Only
@@ -190,13 +193,13 @@ body {
       SortHeader). This includes short fixed lists such as a status summary. Free text that
       isn't useful to order (descriptions, details, lists of chips) and the actions column
       stay plain. Only two kinds of table have no sort buttons: Field/Setting | Value
-      tables (a fixed list in a fixed order, PAGES rule 5) and tables that always have one row.
+      tables (.data-table--fields, PAGES rule 5) and tables that always have one row.
    2. A default sort, always: each table starts sorted by its most natural column — names A–Z
       for lists of things, newest first for events and history. Never rely on server order.
    3. Clicking a header sorts by it (dates and counts newest/largest first, text A–Z); clicking
       again reverses. Blanks go last. Sort before paginating.
    4. One font in the body: every cell is regular weight at the table's size, names included.
-      Only headers are bold. A second line under a value (a code, a LAN ID) is the small muted
+      Headers are small grey semibold labels. A second line under a value (a code, a LAN ID) is the small muted
       .person__id; status pills and badges keep their own style.
    5. Row actions are always shown in the same place. An action the viewer can't take on that
       row (e.g. deactivating yourself) is shown disabled, not hidden (no tooltip, see TOOLTIPS).
@@ -412,30 +415,35 @@ a:focus-visible {
 /* =====================================================================================
    PAGES — the layout of every page. New UI must follow it.
 
-   1. A page is .page (40px top, 64px sides). It starts with one .page-head: the page's single
-      h1 .page__title (28px), then status pills and page-wide commands in .page-head__actions
-      on the right. No second h1.
+   1. The shell (direction A, 2026-12-15): the navigation panel lists each section's heading (small
+      uppercase) and its pages, every page with its icon; collapsed, it is a rail of those icons.
+      Over every page, the top bar: section / page breadcrumb, Go to (⌘K) and the account menu.
+      A page is .page (28px top, 32px sides, at most 1280px wide). It starts with one .page-head:
+      the page's single h1 .page__title (26px), then status pills and page-wide commands in
+      .page-head__actions on the right. No second h1.
    2. One item's page (a knowledge base, a repository) follows document-views: a red .back-link
-      ("‹ All knowledge bases") above, then .detail-head — the 40px red-tinted icon, the name
-      and its commands (nothing else in the title row); the description under it (16px
-      secondary); one small grey meta line that starts with the status pill ("[Ready] Last
+      ("‹ All knowledge bases") above, then .detail-head — the 48px red-tinted icon tile, the name
+      and its commands (nothing else in the title row); the description under it (14px
+      secondary); one meta line that starts with the status pill ("[Ready] Last
       synced 2 hours ago · Manual"), as document-views puts its chips ("Owner"). No grid of small labels. Then .tabs, then
       .panel boxes. A module's home page shows a row of four summary cards (.stats > .stat)
       between the head and the first panel.
-   3. A panel starts with .panel__head: an h2 .panel__title (20px) on the left and the panel's
+   3. A panel (white, 12px corners, light border) starts with .panel__head: an h2 .panel__title
+      (16px semibold) on the left and the panel's
       main command (.btn-primary) on the right. Then the filter .toolbar, then the table or
       form. Form actions go in .panel__footer at the bottom, right-aligned. Panels stacked in
-      one tab are separated by a 24px gap, never touching.
+      one tab are separated by a 20px gap, never touching. A catalog shows its items as cards
+      (.card-grid > .product-card: icon tile, name, meta, two lines of description, a footer).
    4. Module list pages read the same: page title = the module ("Knowledge Bases",
       "Administration"). A panel that is the only one on its page or tab has no title when it
       would only repeat the page or tab name ("Manage users" under the Users tab, "Manage
       spaces" under Spaces): it starts with its .toolbar, and its main command goes at the
       toolbar's right end (.toolbar__action). Panels stacked in one tab keep their titles.
-   5. Pages show settings and metadata read-only, as the standard table Setting | Value (a
-      fixed list in a fixed order, so no sort buttons), as the repository metadata on
-      document-views. Each editable row has an Edit .row-btn that opens a pop-up for that one
-      setting (Cancel / Save); rows that can't change keep a spacer. Never an always-open form
-      on the page, never small grey label/value grids.
+   5. Pages show settings and metadata read-only as a label / value list: a Setting | Value table
+      with .data-table--fields (its header kept for screen readers only, labels in grey, a fixed
+      list in a fixed order, so no sort buttons). Each editable row has an Edit .row-btn that opens
+      a pop-up for that one setting (Cancel / Save); rows that can't change keep a spacer. Never an
+      always-open form on the page.
    6. Looking at one thing from a list (viewing a file) opens <SideSheet> (components/SideSheet):
       a panel sliding in from the right, full height, with the name, icon actions (Download) and
       ×. Not a pop-up: no backdrop, the list stays usable, its row is highlighted

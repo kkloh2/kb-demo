@@ -214,7 +214,7 @@ function SettingsTab({ token, kb, isAdmin, syncing, onSaved, onDelete, onSession
 
 function SettingTable({ rows, edit }: { rows: Row[]; edit: (r: Row) => ReactNode }) {
   return (
-    <table className="data-table">
+    <table className="data-table data-table--fields">
       <colgroup>
         <col style={{ width: "34%" }} />
         <col />

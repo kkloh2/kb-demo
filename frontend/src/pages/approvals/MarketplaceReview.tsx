@@ -56,7 +56,7 @@ export function MarketplaceReview({ approval, onCancel, onDecide }: {
               {publishing ? "Version" : "Subscription"}
             </h3>
           </div>
-          <table className="data-table">
+          <table className="data-table data-table--fields">
             <colgroup>
               <col style={{ width: "34%" }} />
               <col />

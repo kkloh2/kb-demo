@@ -76,7 +76,7 @@ export function MarketplacePanels({ token, kind, itemId, name, onSessionEnded }:
         ) : state === null ? (
           <p className="admin-message">Loading…</p>
         ) : (
-          <table className="data-table">
+          <table className="data-table data-table--fields">
             <colgroup>
               <col style={{ width: "34%" }} />
               <col />

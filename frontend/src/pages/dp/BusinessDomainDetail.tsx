@@ -122,7 +122,7 @@ function DomainSettings({ token, domain, onSaved, onDelete, onSessionEnded }: {
             Delete business domain
           </button>
         </div>
-        <table className="data-table">
+        <table className="data-table data-table--fields">
           <colgroup>
             <col style={{ width: "34%" }} />
             <col />

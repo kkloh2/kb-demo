@@ -28,7 +28,7 @@ const contractWrong = (names: string[]) => `${names.join(", ")}: use YAML files 
 /** Label | value rows, read only. */
 function Fields({ rows }: { rows: { label: string; value: ReactNode }[] }) {
   return (
-    <table className="data-table data-table--wrap">
+    <table className="data-table data-table--wrap data-table--fields">
       <colgroup>
         <col style={{ width: "28%" }} />
         <col />

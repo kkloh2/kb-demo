@@ -138,7 +138,7 @@ const list = (items: string[]) =>
 /** Field | Value rows (Specification, and a table of the data contract). */
 function FieldTable({ rows }: { rows: { label: string; value: ReactNode }[] }) {
   return (
-    <table className="data-table data-table--wrap">
+    <table className="data-table data-table--wrap data-table--fields">
       <colgroup>
         <col style={{ width: "28%" }} />
         <col />

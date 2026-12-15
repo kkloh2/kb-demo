@@ -119,7 +119,7 @@ function CheckReport({ check }: { check: CheckDetail }) {
       <div role="tabpanel" id={`check-panel-${tab}`} aria-labelledby={`check-tab-${tab}`}>
         {tab === "summary" && (
           <>
-            <table className="data-table data-table--wrap">
+            <table className="data-table data-table--wrap data-table--fields">
               <colgroup>
                 <col style={{ width: "160px" }} />
                 <col />

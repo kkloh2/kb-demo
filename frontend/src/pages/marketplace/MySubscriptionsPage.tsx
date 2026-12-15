@@ -107,7 +107,7 @@ export function MySubscriptionsPage({ token, onSessionEnded }: ModulePageProps) 
       {viewing && (
         <SideSheet title={name(viewing)} onClose={() => setViewing(null)}>
           <div className="dp-columns">
-            <table className="data-table">
+            <table className="data-table data-table--fields">
               <colgroup>
                 <col style={{ width: "38%" }} />
                 <col />

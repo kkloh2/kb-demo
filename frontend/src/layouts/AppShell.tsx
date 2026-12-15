@@ -2,8 +2,12 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { myAccess, type Module, type MyAccess } from "../api/access";
 import type { User } from "../api/auth";
 import { ApiError } from "../api/http";
-import { ApprovalsIcon, BookIcon, DatabaseIcon, DocCheckIcon, ModuleIcon, SettingsIcon, ShieldIcon, SpacesIcon, StoreIcon } from "../components/Icons";
+import {
+  ApprovalsIcon, BookIcon, BookmarkIcon, DatabaseIcon, DocCheckIcon, FlowIcon, GlobeIcon, GridIcon, HistoryIcon, KeyIcon,
+  LibraryIcon, ModuleIcon, SettingsIcon, ShieldIcon, SpacesIcon, StoreIcon, TrendIcon, UserIcon, UsersIcon,
+} from "../components/Icons";
 import { Sidebar, type NavItem } from "../components/Sidebar";
+import { TopBar } from "../components/TopBar";
 import { AdminSectionPage, ADMIN_SECTIONS, adminSections } from "../pages/AdminPage";
 import { ApprovalsPage } from "../pages/approvals/ApprovalsPage";
 import { DocCheckerPage } from "../pages/doc-checker/DocCheckerPage";
@@ -75,6 +79,25 @@ const moduleOf = (modules: Module[], access: MyAccess | null, key: string | null
 /** The page a module opens on: its own, or (Administration) its first section. */
 const firstPage = (m: Module, access: MyAccess | null) => (PAGES[m.code] ? m.code : modulePages(m, access)[0]?.key ?? m.code);
 
+/** Each page's icon in the navigation (and the top bar's Go to list). */
+const PAGE_ICONS: Record<string, ReactNode> = {
+  SPACES: <SpacesIcon />,
+  KNOWLEDGE_BASES: <BookIcon />,
+  DOC_CHECKER: <DocCheckIcon />,
+  BUSINESS_DOMAINS: <GlobeIcon />,
+  DATA_PRODUCTS: <GridIcon />,
+  PRODUCT_MONITORING: <TrendIcon />,
+  DATA_PRODUCT_CATALOG: <DatabaseIcon />,
+  KNOWLEDGE_PRODUCT_CATALOG: <LibraryIcon />,
+  MY_SUBSCRIPTIONS: <BookmarkIcon />,
+  ADMIN_USERS: <UserIcon />,
+  ADMIN_GROUPS: <UsersIcon />,
+  ADMIN_ROLES: <KeyIcon />,
+  ADMIN_WORKFLOWS: <FlowIcon />,
+  ADMIN_AUDIT: <HistoryIcon />,
+  APPROVALS: <ApprovalsIcon />,
+};
+
 function navItems(modules: Module[], access: MyAccess | null): NavItem[] {
   const out: NavItem[] = [];
   for (const m of modules) {
@@ -84,7 +107,7 @@ function navItems(modules: Module[], access: MyAccess | null): NavItem[] {
     } else if (!out.some((i) => i.key === group.key)) {
       const children = group.codes.flatMap((code) => {
         const c = modules.find((x) => x.code === code);
-        return c ? modulePages(c, access) : [];
+        return c ? modulePages(c, access).map((p) => ({ ...p, icon: PAGE_ICONS[p.key] ?? <ModuleIcon /> })) : [];
       });
       out.push({ key: group.key, label: group.label, icon: group.icon, children });
     }
@@ -211,16 +234,13 @@ export function AppShell({ token, user, onSignOut, onSessionEnded }: Props) {
 
   return (
     <div className="shell">
-      <Sidebar
-        user={user}
-        items={items}
-        active={active}
-        collapsed={collapsed}
-        onToggle={toggle}
-        onNavigate={(code) => { setOpening(null); setActive(code); }}
-        onSignOut={onSignOut}
-      />
-      <main className="shell__main">{page}</main>
+      <Sidebar items={items} active={active} collapsed={collapsed} onToggle={toggle}
+        onNavigate={(code) => { setOpening(null); setActive(code); }} />
+      <div className="shell__right">
+        <TopBar user={user} items={items} active={active} onSignOut={onSignOut}
+          onNavigate={(code) => { setOpening(null); setActive(code); }} />
+        <main className="shell__main">{page}</main>
+      </div>
     </div>
   );
 }

@@ -64,7 +64,4 @@
   text-align: right;
 }
 
-/* The results below the page's drop zone (DocCheckerPage.tsx). */
-.doc-check-results {
-  margin-top: var(--sp-5);
-}
+

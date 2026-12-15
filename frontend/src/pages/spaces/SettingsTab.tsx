@@ -71,7 +71,7 @@ export function SettingsTab({ token, space, onSaved, onDelete, onSessionEnded }:
           </button>
         </div>
         <Alert tone="success" onClose={() => setNotice(null)}>{notice}</Alert>
-        <table className="data-table">
+        <table className="data-table data-table--fields">
           <colgroup>
             <col style={{ width: "34%" }} />
             <col />
@@ -124,7 +124,7 @@ export function SettingsTab({ token, space, onSaved, onDelete, onSessionEnded }:
         {space.metadata.length === 0 ? (
           <p className="admin-message">No metadata.</p>
         ) : (
-          <table className="data-table">
+          <table className="data-table data-table--fields">
             <colgroup>
               <col style={{ width: "34%" }} />
               <col />

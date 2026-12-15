@@ -98,12 +98,11 @@ export function DocCheckerPage({ token, onSessionEnded }: ModulePageProps) {
         <h1 className="page__title">Document Checker</h1>
       </div>
 
-      <section className="panel" aria-label="Checks">
-        <Alert tone={notice?.tone} onClose={() => setNotice(null)}>{notice?.text}</Alert>
+      <Alert tone={notice?.tone} onClose={() => setNotice(null)}>{notice?.text}</Alert>
 
-        <div className={`drop-zone${over ? " drop-zone--over" : ""}`}
+      <div className={`drop-zone drop-zone--page${over ? " drop-zone--over" : ""}`}
           onDragOver={(e) => { e.preventDefault(); setOver(!checking); }} onDragLeave={() => setOver(false)} onDrop={drop}>
-          <UploadIcon />
+          <span className="drop-zone__icon" aria-hidden="true"><UploadIcon /></span>
           <span>{checking ? "Checking…" : "Drop PDF or PowerPoint files here"}</span>
           <span className="upload-picks">
             <button type="button" className="btn-secondary" disabled={checking} onClick={() => input.current?.click()}>
@@ -121,8 +120,9 @@ export function DocCheckerPage({ token, onSessionEnded }: ModulePageProps) {
           </span>
         )}
 
-        {rows.length > 0 && (
-          <table className="data-table doc-check-results">
+      {rows.length > 0 && (
+        <section className="panel" aria-label="Checks">
+          <table className="data-table">
             <colgroup>
               <col />
               <col style={{ width: "110px" }} />
@@ -167,8 +167,8 @@ export function DocCheckerPage({ token, onSessionEnded }: ModulePageProps) {
               ))}
             </tbody>
           </table>
-        )}
-      </section>
+        </section>
+      )}
 
       {current && current.status !== "RUNNING" && (
         <CheckSheet key={current.key} title={current.file_name} version={current.status}
