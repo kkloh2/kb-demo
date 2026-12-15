@@ -15,8 +15,8 @@ import type { ModulePageProps } from "../../layouts/AppShell";
 import "../../styles/kb.css";
 import { score, SubscriptionPill } from "./pills";
 
-/** The quality bar's colour: good (90+), fair (75+), poor; none when not checked. */
-const tone = (q: number | null) => (q == null ? "none" : q >= 90 ? "ok" : q >= 75 ? "warn" : "bad");
+/** The quality bar's colour: good (90+), fair (75+), poor. */
+const tone = (q: number) => (q >= 90 ? "ok" : q >= 75 ? "warn" : "bad");
 
 /** "14 Dec 2026" in the viewer's time zone. */
 const day = (iso: string | null) =>
@@ -94,19 +94,21 @@ function CatalogPage({ token, onSessionEnded, kind }: ModulePageProps & { kind: 
                   </span>
                   <span className={c.description ? "product-card__desc" : "product-card__desc muted"}>{c.description || "No description."}</span>
                   <span className="product-card__foot">
-                    {kind === "DATA" && (
+                    {kind === "DATA" && (c.quality == null ? (
+                      <span className="product-card__quality product-card__quality--none">Quality not checked yet</span>
+                    ) : (
                       <span className="product-card__quality">
                         <span className="product-card__quality-row"><span>Quality score</span><strong>{score(c.quality)}</strong></span>
-                        <span className="meter"><span className={`meter__bar meter__bar--${tone(c.quality)}`} style={{ width: `${c.quality ?? 0}%` }} /></span>
+                        <span className="meter"><span className={`meter__bar meter__bar--${tone(c.quality)}`} style={{ width: `${c.quality}%` }} /></span>
                       </span>
-                    )}
+                    ))}
                     <span className="product-card__subs">{c.subscribers} {c.subscribers === 1 ? "subscriber" : "subscribers"}</span>
                   </span>
                 </button>
               </li>
             ))}
           </ul>
-          <Pager {...pager} />
+          {pager.pageCount > 1 && <Pager {...pager} />}
         </>
       )}
     </div>

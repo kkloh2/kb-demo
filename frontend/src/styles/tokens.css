@@ -418,7 +418,7 @@ a:focus-visible {
    1. The shell (direction A, 2026-12-15): the navigation panel lists each section's heading (small
       uppercase) and its pages, every page with its icon; collapsed, it is a rail of those icons.
       Over every page, the top bar: section / page breadcrumb, Go to (⌘K) and the account menu.
-      A page is .page (28px top, 32px sides, at most 1280px wide). It starts with one .page-head:
+      A page is .page (28px top, 32px sides, the full width). It starts with one .page-head:
       the page's single h1 .page__title (26px), then status pills and page-wide commands in
       .page-head__actions on the right. No second h1.
    2. One item's page (a knowledge base, a repository) follows document-views: a red .back-link

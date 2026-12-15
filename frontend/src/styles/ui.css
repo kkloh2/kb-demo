@@ -2,8 +2,7 @@
 
 /* ---------- Page (see PAGES in tokens.css) ---------- */
 .page {
-  max-width: 1280px;
-  padding: 28px 32px var(--sp-12);
+  padding: 28px 32px var(--sp-12); /* the full width, as the top bar above it */
 }
 
 .page-head {
@@ -1389,6 +1388,12 @@
   gap: 6px;
 }
 
+.product-card__quality--none {
+  align-self: center;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
 .product-card__quality-row {
   display: flex;
   justify-content: space-between;
@@ -1432,8 +1437,4 @@
 
 .meter__bar--bad {
   background: var(--brand-red-600);
-}
-
-.meter__bar--none {
-  background: transparent;
 }
