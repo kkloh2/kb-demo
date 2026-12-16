@@ -284,3 +284,26 @@ def test_checkers_see_the_report_of_the_submitted_version(client, login, space):
     assert _space_report(client, analyst, space, doc).json()["status"] == "FAILED"
     with new_session() as db:  # one check per version
         assert db.query(DocCheck).filter(DocCheck.source == "SPACE").count() == 2
+
+
+def test_a_missing_space_file_fails_and_is_tried_again_once_back(client, login, space):
+    import uuid
+
+    from app.spaces.documents import files_dir
+    from app.spaces.models import SpaceDocument
+
+    analyst = login("analyst")
+    doc = _space_upload(client, analyst, space, "Policy.pdf", PDF)
+    with new_session() as db:
+        path = files_dir() / db.get(SpaceDocument, uuid.UUID(doc["id"])).storage_path
+    kept = path.read_bytes()
+    path.unlink()
+    assert service.run_pending() == 1
+    got = _space_report(client, analyst, space, doc).json()
+    assert (got["status"], got["error"]) == ("FAILED", service.MISSING_FILE)  # kept, with the reason
+    assert service.queue_space() == 0  # not queued again and again
+
+    path.write_bytes(kept)
+    assert service.queue_space() == 1  # the file is back: checked again
+    service.run_pending()
+    assert _space_report(client, analyst, space, doc).json()["status"] == "DONE"

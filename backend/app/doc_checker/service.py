@@ -15,6 +15,8 @@ A knowledge base file is read straight from the knowledge base's staging folder,
 only when its content (cTag) changes; its result stays in doc_check. A space document's version is
 read from the space's file store and checked again only when its file (sha256) changes, which only
 happens to a draft or changes-requested version: approvers see the check of the file they decide on.
+A version whose file is missing from the store gets a FAILED check (MISSING_FILE), tried again by
+queue_space once the file is back.
 """
 
 import json
@@ -44,6 +46,7 @@ from app.users.catalog import SystemCode
 from app.users.models import HierarchyNode, User
 
 log = logging.getLogger("datahub")
+MISSING_FILE = "The file is missing from storage."
 
 
 def incoming_dir() -> Path:
@@ -186,8 +189,8 @@ def queue_space(document_ids: list[uuid.UUID] | None = None) -> int:
                 continue
             if check is not None:
                 check.file_name, check.size = v.filename, v.size_bytes
-                if check.version_tag == v.content_hash:
-                    continue  # this file was checked already (or is waiting): keep the result
+                if check.version_tag == v.content_hash and not (check.error == MISSING_FILE and _space_path(v)):
+                    continue  # checked already (or waiting); a missing file is tried again once it's in place
                 _reset(check)
             else:
                 check = DocCheck(id=uuid7(), source=Source.SPACE, space_version_id=v.id, file_name=v.filename,
@@ -254,6 +257,9 @@ def process(check_id: uuid.UUID) -> None:
             return
         token = check.started_at
         found = _space_file(db, check) if check.source == Source.SPACE else _kb_file(db, check)
+        if found == MISSING_FILE:  # the version is there but its file isn't: say so, don't drop the check
+            _finish(db, check, runner.Outcome(False, error=MISSING_FILE))
+            return
         if found is None:  # the file or where it lives is gone, or it changed again: nothing to check
             db.delete(check)
             db.commit()
@@ -284,14 +290,23 @@ def _kb_file(db: Session, check: DocCheck) -> tuple[Path, str] | None:
     return (path, item.name) if path.is_file() else None
 
 
-def _space_file(db: Session, check: DocCheck) -> tuple[Path, str] | None:
+def _space_path(v: SpaceDocumentVersion) -> Path | None:
+    """The version's file on disk, if it's there."""
     from app.spaces.documents import files_dir  # spaces' storage; kept late like the other spaces lookups
 
+    path = files_dir() / v.storage_path if v.storage_path else None
+    return path if path is not None and path.is_file() else None
+
+
+def _space_file(db: Session, check: DocCheck) -> tuple[Path, str] | str | None:
+    """The file to check; MISSING_FILE if the version is there but its file isn't (it's recorded as
+    a failed check, so it isn't queued again and again); None if the version is gone or its file
+    was replaced meanwhile (that newer file has its own check queued)."""
     v = db.get(SpaceDocumentVersion, check.space_version_id)
-    if v is None or not v.storage_path or v.content_hash != check.version_tag:
+    if v is None or v.content_hash != check.version_tag:
         return None
-    path = files_dir() / v.storage_path
-    return (path, v.filename) if path.is_file() else None
+    path = _space_path(v)
+    return (path, v.filename) if path is not None else MISSING_FILE
 
 
 def _finish(db: Session, check: DocCheck, outcome: runner.Outcome) -> None:
