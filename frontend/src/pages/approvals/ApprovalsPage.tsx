@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { DECIDE, decide, decideMany, listApprovals, type Approval, type DecisionCode } from "../../api/approvals";
+import { isCheckable, spaceDocCheck, spaceDocMarkdown } from "../../api/docChecker";
 import { documentFile, plural } from "../../api/spaces";
 import { Alert, ErrorMessage, success, useErrors, when, type Message } from "../../components/common";
-import { ApprovalsIcon, EyeIcon } from "../../components/Icons";
+import { ApprovalsIcon, EyeIcon, ReportIcon } from "../../components/Icons";
 import { Modal } from "../../components/Modal";
 import { Pager } from "../../components/Pager";
 import { Select } from "../../components/Select";
@@ -11,6 +12,7 @@ import { useServerList } from "../../components/ServerList";
 import { SortHeader } from "../../components/Sort";
 import type { ModulePageProps } from "../../layouts/AppShell";
 import "../../styles/spaces.css";
+import { CheckSheet } from "../doc-checker/CheckSheet";
 import { FileViewer, VIEWABLE } from "../kb/FileViewer";
 import { ApprovalReview } from "./ApprovalReview";
 import { MarketplaceReview } from "./MarketplaceReview";
@@ -25,6 +27,8 @@ const PREVIEW: Record<string, (token: string, a: Approval) => Promise<Blob>> = {
   SPACE_DOCUMENT: (token, a) => documentFile(token, a.details.space_id, a.details.document_id),
 };
 const previewable = (a: Approval) => a.kind in PREVIEW && VIEWABLE.test(a.title);
+/** A space document's PDF or PowerPoint file has a document check (of the submitted version). */
+const reportable = (a: Approval) => a.kind === "SPACE_DOCUMENT" && isCheckable(a.title);
 
 /**
  * Approvals: what is waiting for my decision, of every registered kind (e.g. a space's documents), in
@@ -36,6 +40,7 @@ export function ApprovalsPage({ token, onAccessChanged, onSessionEnded }: Module
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<Approval | null>(null); // the Review pop-up
   const [previewing, setPreviewing] = useState<Approval | null>(null);
+  const [reporting, setReporting] = useState<Approval | null>(null); // the document check's side sheet
   const [deciding, setDeciding] = useState<Deciding | null>(null);
   const [notice, setNotice] = useState<Message | null>(null);
   const { error, fail } = useErrors(onSessionEnded);
@@ -50,6 +55,7 @@ export function ApprovalsPage({ token, onAccessChanged, onSessionEnded }: Module
     setChosen((c) => new Set([...c].filter((id) => ids.has(id))));
     setOpen((o) => (o && ids.has(o.id) ? o : null));
     setPreviewing((o) => (o && ids.has(o.id) ? o : null));
+    setReporting((o) => (o && ids.has(o.id) ? o : null));
   }, [rows]);
   const load = list.reload;
 
@@ -124,7 +130,7 @@ export function ApprovalsPage({ token, onAccessChanged, onSessionEnded }: Module
                 <col style={{ width: "180px" }} />
                 <col style={{ width: "200px" }} />
                 <col style={{ width: "170px" }} />
-                <col style={{ width: "96px" }} />
+                <col style={{ width: "128px" }} />
               </colgroup>
               <thead>
                 <tr>
@@ -143,7 +149,7 @@ export function ApprovalsPage({ token, onAccessChanged, onSessionEnded }: Module
               </thead>
               <tbody>
                 {rows.map((a) => (
-                  <tr key={a.id} className={previewing?.id === a.id || chosen.has(a.id) ? "row--selected" : undefined}>
+                  <tr key={a.id} className={previewing?.id === a.id || reporting?.id === a.id || chosen.has(a.id) ? "row--selected" : undefined}>
                     <td>
                       <input type="checkbox" className="row-check" aria-label={`Select ${a.title}`} checked={chosen.has(a.id)}
                         onChange={() => toggleOne(a.id)} />
@@ -159,8 +165,12 @@ export function ApprovalsPage({ token, onAccessChanged, onSessionEnded }: Module
                     <td>{when(a.submitted_at)}</td>
                     <td className="row-actions">
                       <button type="button" className="row-btn" aria-label={`View ${a.title}`}
-                        disabled={!previewable(a)} onClick={() => setPreviewing(a)}>
+                        disabled={!previewable(a)} onClick={() => { setReporting(null); setPreviewing(a); }}>
                         <EyeIcon />
+                      </button>
+                      <button type="button" className="row-btn" aria-label={`Open the document check for ${a.title}`}
+                        disabled={!reportable(a)} onClick={() => { setPreviewing(null); setReporting(a); }}>
+                        <ReportIcon />
                       </button>
                       <button type="button" className="row-btn" aria-label={`Review ${a.title}`} onClick={() => setOpen(a)}>
                         <ApprovalsIcon />
@@ -178,6 +188,13 @@ export function ApprovalsPage({ token, onAccessChanged, onSessionEnded }: Module
       {previewing && (
         <FileViewer key={previewing.id} name={previewing.title} load={() => PREVIEW[previewing.kind](token, previewing)}
           onClose={closePreview} onSessionEnded={onSessionEnded} />
+      )}
+      {reporting && (
+        <CheckSheet key={`report:${reporting.id}`} title={reporting.title.split("/").pop() ?? reporting.title}
+          version={reporting.id}
+          load={() => spaceDocCheck(token, reporting.details.space_id, reporting.details.document_id)}
+          loadMarkdown={() => spaceDocMarkdown(token, reporting.details.space_id, reporting.details.document_id)}
+          onClose={() => setReporting(null)} onSessionEnded={onSessionEnded} />
       )}
 
       <Modal open={open !== null} size="large" title="Review" onClose={() => setOpen(null)}>

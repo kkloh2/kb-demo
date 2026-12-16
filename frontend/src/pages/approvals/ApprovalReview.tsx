@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
 import type { Approval, DecisionCode, RequestHistory } from "../../api/approvals";
 import { DECIDE } from "../../api/approvals";
+import { isCheckable, isWaiting, spaceDocCheck, type CheckDetail } from "../../api/docChecker";
 import { ApiError } from "../../api/http";
 import { bytes } from "../../api/knowledgeBases";
 import { documentHistory, getDocument, type SpaceDocument } from "../../api/spaces";
 import { Alert, when } from "../../components/common";
+import { CheckReport } from "../doc-checker/CheckSheet";
 import { DECISION_ICON } from "./DecisionDialog";
 import { HistoryTable } from "./HistoryTable";
 
 /**
  * The Review pop-up's body and footer (its <Modal> is the caller's): one page with the submission's
- * details, its metadata and its approval history, and the three decisions (each asks for its comment on top). The
+ * details, its metadata, the document checker's report of the submitted file, its approval history, and the three decisions (each asks for its comment on top). The
  * file itself is previewed from the list's eye.
  */
 export function ApprovalReview({ token, approval, onCancel, onDecide, onSessionEnded }: {
@@ -23,6 +25,7 @@ export function ApprovalReview({ token, approval, onCancel, onDecide, onSessionE
   const { space_id: spaceId, document_id: docId } = approval.details;
   const [doc, setDoc] = useState<SpaceDocument | null>(null);
   const [history, setHistory] = useState<RequestHistory[] | null>(null);
+  const [check, setCheck] = useState<CheckDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fail = (e: unknown) => {
@@ -36,6 +39,25 @@ export function ApprovalReview({ token, approval, onCancel, onDecide, onSessionE
     // The sheet is keyed per approval.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The document check of the submitted version, once the checker has a result (it may still be running).
+  const checkState = doc?.check ? `${doc.check.status}:${doc.check.finished_at}` : null;
+  useEffect(() => {
+    if (!doc?.check || isWaiting(doc.check)) return;
+    let live = true;
+    spaceDocCheck(token, spaceId, docId).then((c) => live && setCheck(c)).catch((e) => live && fail(e));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkState]);
+  // Still checking: look again until it's done.
+  useEffect(() => {
+    if (!doc?.check || !isWaiting(doc.check)) return;
+    const id = window.setTimeout(() => getDocument(token, spaceId, docId).then(setDoc).catch(fail), 5000);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc]);
 
   return (
     <>
@@ -139,6 +161,29 @@ export function ApprovalReview({ token, approval, onCancel, onDecide, onSessionE
                   </table>
                 )}
               </section>
+
+          <section className="doc-sheet__section" aria-labelledby="approval-check-title">
+            <div className="doc-sheet__head">
+              <h3 id="approval-check-title" className="doc-sheet__title">
+                Document check
+              </h3>
+            </div>
+            {doc === null ? (
+              <p className="admin-message">Loading…</p>
+            ) : !doc.check ? (
+              <p className="admin-message">
+                {isCheckable(doc.filename) ? "This file hasn't been checked yet." : "Only PDF and PowerPoint files are checked."}
+              </p>
+            ) : isWaiting(doc.check) ? (
+              <p className="admin-message">Checking this file…</p>
+            ) : check === null ? (
+              <p className="admin-message">Loading…</p>
+            ) : check.status === "FAILED" || !check.report ? (
+              <Alert tone="warn">{check.error ?? "This file couldn't be checked."}</Alert>
+            ) : (
+              <CheckReport check={check} />
+            )}
+          </section>
 
           <section className="doc-sheet__section" aria-labelledby="approval-history-title">
             <div className="doc-sheet__head">

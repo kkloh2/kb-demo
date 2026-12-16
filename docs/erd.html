@@ -36,6 +36,7 @@ erDiagram
     dc_odcs ||--o{ dc_table_column : "contract_id"
     users o|--o{ doc_check : "created_by_id"
     knowledge_base o|--o{ doc_check : "kb_id"
+    space_document_version o|--o{ doc_check : "space_version_id"
     data_product ||--o{ dp_approval_file : "dp_id"
     users o|--o{ dp_approval_file : "uploaded_by_id"
     data_product ||--o{ dp_odps : "dp_id"
@@ -316,6 +317,7 @@ erDiagram
         timestamptz finished_at
         uuid kb_id FK
         string item_id "logical: kb_item"
+        uuid space_version_id FK, UK
         string version_tag
     }
     dp_approval_file {

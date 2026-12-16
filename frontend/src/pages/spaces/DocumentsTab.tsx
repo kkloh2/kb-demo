@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { isWaiting, spaceDocCheck, spaceDocMarkdown } from "../../api/docChecker";
 import {
   deleteDocuments,
   documentFile,
@@ -13,13 +14,14 @@ import {
 import { bytes } from "../../api/knowledgeBases";
 import { timeAgo } from "../../lib/time";
 import { Alert, Confirm, ErrorMessage, success, useErrors, type Message } from "../../components/common";
-import { EditIcon, EyeIcon, FileIcon, SearchIcon, SendIcon, TrashIcon, UploadIcon } from "../../components/Icons";
+import { EditIcon, EyeIcon, FileIcon, ReportIcon, SearchIcon, SendIcon, TrashIcon, UploadIcon } from "../../components/Icons";
 import { Modal } from "../../components/Modal";
 import { Pager } from "../../components/Pager";
 import { Select } from "../../components/Select";
 import { SelectAll } from "../../components/SelectAll";
 import { useServerList } from "../../components/ServerList";
 import { SortHeader } from "../../components/Sort";
+import { CheckSheet } from "../doc-checker/CheckSheet";
 import { FileViewer, VIEWABLE } from "../kb/FileViewer";
 import { DocumentDialog } from "./DocumentDialog";
 import { DOC_STATUSES, DocStatusPill } from "./pills";
@@ -27,6 +29,12 @@ import { UploadDialog } from "./UploadDialog";
 
 type View = "published" | "in_progress";
 const DOC_COLUMNS = { name: {}, location: {}, status: {}, version: { desc: true }, size: { desc: true }, updated: { desc: true } };
+
+/** How often to look again while the document checker is still working on some files. */
+const CHECK_POLL_MS = 5000;
+
+/** The document checker's result can be opened once it has one (a score, or why it couldn't check). */
+const reportReady = (d: SpaceDocument) => !!d.check && !isWaiting(d.check);
 
 /** A document's folder as a path, like a knowledge base's synced files: "/" is the top level. */
 const pathOf = (folder: string) => `/${folder}`;
@@ -43,7 +51,8 @@ async function save(blob: Blob, name: string) {
 /**
  * The space's documents, one flat list at a time, laid out like a knowledge base's synced files.
  * Published: each document's approved version, narrowed down by search and metadata (all viewers see). In progress: what isn't approved yet
- * (drafts, waiting, changes requested, rejected), for makers and checkers.
+ * (drafts, waiting, changes requested, rejected), for makers and checkers. Each PDF or PowerPoint
+ * version is scored by the document checker in the background, as a knowledge base's files are.
  */
 export function DocumentsTab({ token, space, view, initialChosen = [], onChanged, onUploaded, onSessionEnded }: {
   token: string;
@@ -61,6 +70,7 @@ export function DocumentsTab({ token, space, view, initialChosen = [], onChanged
   const [notice, setNotice] = useState<Message | null>(null);
   const [open, setOpen] = useState<SpaceDocument | null>(null); // the Edit pop-up
   const [previewing, setPreviewing] = useState<SpaceDocument | null>(null);
+  const [reporting, setReporting] = useState<SpaceDocument | null>(null); // the document check's side sheet
   const [uploading, setUploading] = useState<{ target: SpaceDocument | null } | null>(null);
   const [picked, setPicked] = useState(0); // files picked in Add content / new version
   const [discarding, setDiscarding] = useState(false); // closing it with files picked: asked first
@@ -89,6 +99,16 @@ export function DocumentsTab({ token, space, view, initialChosen = [], onChanged
   );
   const load = list.reload;
   const closePreview = useCallback(() => setPreviewing(null), []);
+  const closeReport = useCallback(() => setReporting(null), []);
+  // While the checker works on files shown here, look again now and then.
+  const checking = rows.some((d) => d.check && isWaiting(d.check));
+  useEffect(() => {
+    if (!checking) return;
+    const id = window.setInterval(() => void load(), CHECK_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [checking, load]);
+  // The open report follows its row as it's loaded again (e.g. the check finished).
+  const reported = reporting ? (rows.find((d) => d.id === reporting.id) ?? reporting) : null;
   const endUpload = () => {
     setDiscarding(false);
     setPicked(0);
@@ -184,7 +204,7 @@ export function DocumentsTab({ token, space, view, initialChosen = [], onChanged
               <col style={{ width: "124px" }} />
               <col style={{ width: "100px" }} />
               <col style={{ width: "175px" }} />
-              <col style={{ width: published ? "64px" : "128px" }} />
+              <col style={{ width: published ? "96px" : "160px" }} />
             </colgroup>
             <thead>
               <tr>
@@ -207,7 +227,7 @@ export function DocumentsTab({ token, space, view, initialChosen = [], onChanged
             </thead>
             <tbody>
               {rows.map((d) => (
-                <tr key={d.id} className={previewing?.id === d.id || chosen.has(d.id) ? "row--selected" : undefined}>
+                <tr key={d.id} className={previewing?.id === d.id || reporting?.id === d.id || chosen.has(d.id) ? "row--selected" : undefined}>
                   {selectable && (
                     <td>
                       {d.actions.submit && (
@@ -235,8 +255,12 @@ export function DocumentsTab({ token, space, view, initialChosen = [], onChanged
                   <td className="muted">{timeAgo(d.updated_at)}</td>
                   <td className="row-actions">
                     <button type="button" className="row-btn" aria-label={`View ${d.filename}`}
-                      disabled={!VIEWABLE.test(d.filename)} onClick={() => setPreviewing(d)}>
+                      disabled={!VIEWABLE.test(d.filename)} onClick={() => { setReporting(null); setPreviewing(d); }}>
                       <EyeIcon />
+                    </button>
+                    <button type="button" className="row-btn" aria-label={`Open the document check for ${d.filename}`}
+                      disabled={!reportReady(d)} onClick={() => { setPreviewing(null); setReporting(d); }}>
+                      <ReportIcon />
                     </button>
                     {/* Published content is for viewing: editing and new files happen in In progress. */}
                     {!published && (
@@ -264,6 +288,13 @@ export function DocumentsTab({ token, space, view, initialChosen = [], onChanged
         <FileViewer key={previewing.id} name={previewing.filename}
           load={() => documentFile(token, space.id, previewing.id, published && !previewing.latest)}
           onClose={closePreview} onSessionEnded={onSessionEnded} />
+      )}
+      {reported && (
+        <CheckSheet key={`report:${reported.id}`} title={reported.filename}
+          version={`${reported.version}:${reported.check?.status}:${reported.check?.finished_at}`}
+          load={() => spaceDocCheck(token, space.id, reported.id, published && !reported.latest)}
+          loadMarkdown={() => spaceDocMarkdown(token, space.id, reported.id, published && !reported.latest)}
+          onClose={closeReport} onSessionEnded={onSessionEnded} />
       )}
 
       <Modal open={open !== null} title="Edit metadata" onClose={() => setOpen(null)}>

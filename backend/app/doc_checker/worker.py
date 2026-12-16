@@ -35,6 +35,10 @@ def start(workers: int = 1) -> None:
     if any(t.is_alive() for t in _threads):
         return
     service.recover()
+    try:
+        service.queue_space()  # space files uploaded while checks weren't running (or before they existed)
+    except Exception:
+        log.exception("Document checker: couldn't queue space documents")
     _stop.clear()
     _threads.clear()
     for n in range(max(1, workers)):

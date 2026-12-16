@@ -1,8 +1,10 @@
 """The document checker's table.
 
-    doc_check   one check of one file: an upload (source UPLOAD, owned by who uploaded it) or a
+    doc_check   one check of one file: an upload (source UPLOAD, owned by who uploaded it), a
                 knowledge base's synced file (source KB: one row per file, redone when its content
-                changes). Holds the result, so a report is never worked out twice.
+                changes) or a version of a space's document (source SPACE: one row per version,
+                redone when a draft's file is replaced). Holds the result, so a report is never
+                worked out twice.
 
 A check is PENDING until the worker picks it up, RUNNING while the checker runs, then DONE (it has
 a score) or FAILED (error says why). The report is the checker's JSON, with the server-side path
@@ -21,6 +23,7 @@ from app.db.base import Base, UTCDateTime, utcnow, uuid7
 class Source:
     UPLOAD = "UPLOAD"
     KB = "KB"
+    SPACE = "SPACE"
 
 
 class CheckStatus:
@@ -33,10 +36,12 @@ class CheckStatus:
 class DocCheck(Base):
     __tablename__ = "doc_check"
     __table_args__ = (
-        CheckConstraint("source IN ('UPLOAD', 'KB')", name="ck_doc_check_source"),
+        CheckConstraint("source IN ('UPLOAD', 'KB', 'SPACE')", name="ck_doc_check_source"),
         CheckConstraint("status IN ('PENDING', 'RUNNING', 'DONE', 'FAILED')", name="ck_doc_check_status"),
         CheckConstraint("(source = 'KB') = (kb_id IS NOT NULL AND item_id IS NOT NULL)", name="ck_doc_check_kb"),
+        CheckConstraint("(source = 'SPACE') = (space_version_id IS NOT NULL)", name="ck_doc_check_space"),
         UniqueConstraint("kb_id", "item_id", name="uq_doc_check_kb_item"),
+        UniqueConstraint("space_version_id", name="uq_doc_check_space_version"),
         Index("ix_doc_check_status", "status", "created_at"),
         Index("ix_doc_check_owner", "created_by_id", "created_at"),
     )
@@ -61,4 +66,8 @@ class DocCheck(Base):
     # A knowledge base's file: which one, and the content version (cTag) that was checked.
     kb_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("knowledge_base.id", ondelete="CASCADE"))
     item_id: Mapped[str | None] = mapped_column(String(256))
+    # A space document's version, and the content (sha256) that was checked. version_tag is the
+    # knowledge base file's cTag or this content hash: what was checked, so a change is noticed.
+    space_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("space_document_version.id", ondelete="CASCADE"))
     version_tag: Mapped[str | None] = mapped_column(String(256))

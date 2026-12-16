@@ -155,6 +155,17 @@ class DocumentOut(BaseModel):
     approved_version: int | None
     outcome: str | None = Field(default=None, description="After an upload: new, replaced or version")
     last_decision: "LastDecisionOut | None" = Field(default=None, description="The latest request's latest decision")
+    check: "DocumentCheckOut | None" = Field(default=None, description="The document check of the version shown "
+                                             "(PDF and PowerPoint files only); its report is at .../check")
+
+
+class DocumentCheckOut(BaseModel):
+    """How the document checker scored the version shown, without its report."""
+
+    status: str = Field(description="PENDING, RUNNING, DONE or FAILED")
+    score: int | None
+    grade: str | None
+    finished_at: datetime | None
 
 
 class LastDecisionOut(BaseModel):

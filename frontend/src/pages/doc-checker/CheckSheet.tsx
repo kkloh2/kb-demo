@@ -10,8 +10,8 @@ import { ResultPill, ScoreBar, UNIT_STATUSES, UnitPill, unitLabel } from "./pill
 import "../../styles/doc-checker.css";
 
 /**
- * A check's report in the side sheet (see PAGES rule 6): used by the Document checker page and by a
- * knowledge base's Synced content. `version` changes when the check does (e.g. it finished), so
+ * A check's report in the side sheet (see PAGES rule 6): used by the Document checker page, a
+ * knowledge base's Synced content, a space's documents and the Approvals list. `version` changes when the check does (e.g. it finished), so
  * the report is fetched again; the stored result is shown, nothing is checked again.
  */
 export function CheckSheet({ title, version, load, loadMarkdown, onClose, onSessionEnded }: {
@@ -84,7 +84,8 @@ export function CheckSheet({ title, version, load, loadMarkdown, onClose, onSess
 
 type Tab = "summary" | "units" | "fixes";
 
-function CheckReport({ check }: { check: CheckDetail }) {
+/** The report itself: also shown inline in an approval's Review pop-up. */
+export function CheckReport({ check }: { check: CheckDetail }) {
   const report = check.report!;
   const [tab, setTab] = useState<Tab>("summary");
   const unitWord = report.unit_name === "slides" ? "Slides" : "Pages";

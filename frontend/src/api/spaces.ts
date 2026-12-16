@@ -1,5 +1,6 @@
 /** Spaces: documents with a maker-checker life cycle (see backend app/spaces). */
 
+import type { CheckStatus } from "./docChecker";
 import type { Decision, RequestHistory } from "./approvals";
 import { listQuery, type ListParams, type Page } from "./paging";
 import { api, apiBlob } from "./http";
@@ -140,6 +141,8 @@ export interface SpaceDocument {
   approved_version: number | null;
   outcome: "new" | "replaced" | "version" | null;
   last_decision: { decision: Decision; comment: string | null; decided_by: string | null; decided_at: string } | null;
+  /** The document check of the version shown (PDF and PowerPoint files only); its report: spaceDocCheck. */
+  check: { status: CheckStatus; score: number | null; grade: string | null; finished_at: string | null } | null;
 }
 
 export interface DocumentVersion {

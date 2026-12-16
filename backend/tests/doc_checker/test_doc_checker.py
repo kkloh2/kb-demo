@@ -1,6 +1,7 @@
 """The document checker (app/doc_checker): an uploaded file is checked there and then by the supplied
 checker and the result handed back, with nothing stored; knowledge base files are checked in the
-background after each sync, again only when their content changes, and their results kept."""
+background after each sync, again only when their content changes, and their results kept; so is
+each version of a space's documents, and its checkers see the report of what they decide on."""
 
 import io
 
@@ -204,3 +205,82 @@ def test_kb_checks_need_view_access(client, login, fake):
     assert client.get(f"/api/knowledge-bases/{kb['id']}/items/{item['item_id']}/check", headers=analyst).status_code == 403
     r = client.get(f"/api/knowledge-bases/{kb['id']}/items/{item['item_id']}/check", headers=admin)
     assert r.status_code == 200 and r.json()["status"] == "PENDING" and r.json()["report"] is None
+
+
+# --------------------------------------------------------------------------- spaces
+
+
+@pytest.fixture
+def space(client, login):
+    """admin owns it; analyst is a maker; ben is a checker."""
+    for lan in ("analyst", "ben"):
+        login(lan)
+    admin = login("admin")
+    s = client.post("/api/spaces", headers=admin, json={"name": "Credit policies"}).json()
+    for lan, role in (("analyst", "MAKER"), ("ben", "CHECKER")):
+        r = client.post(f"/api/spaces/{s['id']}/members", headers=admin, json={"people": [{"lan_id": lan}], "roles": [role]})
+        assert r.status_code == 201, r.text
+    return s
+
+
+def _space_upload(client, headers, space, name, data):
+    r = client.post(f"/api/spaces/{space['id']}/documents", headers=headers, files=[("files", (name, data))])
+    assert r.status_code == 201, r.text
+    return r.json()[0]
+
+
+def _space_doc(client, headers, space, doc, published=False):
+    r = client.get(f"/api/spaces/{space['id']}/documents/{doc['id']}?published={str(published).lower()}", headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _space_report(client, headers, space, doc, published=False):
+    return client.get(f"/api/spaces/{space['id']}/documents/{doc['id']}/check?published={str(published).lower()}",
+                      headers=headers)
+
+
+def test_space_documents_are_checked_once_per_file(client, login, space):
+    analyst = login("analyst")
+    doc = _space_upload(client, analyst, space, "Policy.pdf", PDF)
+    assert doc["check"]["status"] == "PENDING"
+    other = _space_upload(client, analyst, space, "Limits.docx", b"not checked")
+    assert other["check"] is None  # only PDF and PowerPoint files are checked
+    assert _space_report(client, analyst, space, other).status_code == 404
+
+    assert service.run_pending() == 1
+    got = _space_doc(client, analyst, space, doc)["check"]
+    assert got["status"] == "DONE" and got["grade"] and got["score"] is not None
+    report = _space_report(client, analyst, space, doc).json()
+    assert report["report"]["file"] == "Policy.pdf" and report["has_markdown"]
+    md = client.get(f"/api/spaces/{space['id']}/documents/{doc['id']}/check/markdown", headers=analyst)
+    assert md.status_code == 200 and "credit risk policy" in md.text
+    assert service.queue_space() == 0  # nothing new: start-up queues nothing again
+
+    # a draft's file replaced: its version is checked again
+    _space_upload(client, analyst, space, "Policy.pdf", make_pdf(["A new draft of the policy."] * 6))
+    assert _space_doc(client, analyst, space, doc)["check"]["status"] == "PENDING"
+    assert service.run_pending() == 1
+
+
+def test_checkers_see_the_report_of_the_submitted_version(client, login, space):
+    admin, analyst, ben = login("admin"), login("analyst"), login("ben")
+    doc = _space_upload(client, analyst, space, "Policy.pdf", PDF)
+    service.run_pending()
+    r = client.post(f"/api/spaces/{space['id']}/documents/submit", headers=analyst, json={"ids": [doc["id"]], "expected": {}})
+    assert r.status_code == 200, r.text
+    task = next(t for t in client.get("/api/approvals?page_size=100", headers=ben).json()["items"]
+                if t["details"]["document_id"] == doc["id"])
+    assert _space_report(client, ben, space, doc).json()["report"]["file"] == "Policy.pdf"
+    r = client.post(f"/api/approvals/{task['id']}/decision", headers=ben, json={"decision": "approve", "comment": ""})
+    assert r.status_code == 204, r.text
+
+    # a new version in progress: viewers keep the approved version's report, makers see the new one's
+    _space_upload(client, analyst, space, "Policy.pdf", b"not a pdf at all")
+    service.run_pending()
+    r = client.put(f"/api/spaces/{space['id']}/members", headers=admin, json={"lan_id": "ben", "roles": ["VIEWER"]})
+    assert r.status_code == 200, r.text
+    assert _space_report(client, ben, space, doc).json()["status"] == "DONE"  # the approved version's
+    assert _space_report(client, analyst, space, doc).json()["status"] == "FAILED"
+    with new_session() as db:  # one check per version
+        assert db.query(DocCheck).filter(DocCheck.source == "SPACE").count() == 2

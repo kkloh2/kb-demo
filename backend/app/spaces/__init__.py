@@ -7,5 +7,6 @@ document-views branch, onto this branch's access model).
     metadata.py    a space's metadata fields and each document's copy of them
     versions.py    document versions, and who sees which
     documents.py   upload, metadata, delete, discard and restore versions
+    hooks.py       what other features do after files change (the document checker checks them)
     router.py      /api/spaces
 """

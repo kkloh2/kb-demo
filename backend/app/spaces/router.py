@@ -47,6 +47,7 @@ from app.core.errors import InvalidRequest
 from app.core.paging import Col, Page, Paging, contains, page_list, page_of
 from app.db.base import utcnow
 from app.db.session import Db
+from app.doc_checker import service as doc_checks
 from app.spaces import documents as docs
 from app.approvals.router import history_out
 from app.approvals.schemas import RequestHistoryOut
@@ -62,6 +63,7 @@ from app.spaces.schemas import (
     ConnectedKbOut,
     ConnectKbIn,
     DocumentActionsOut,
+    DocumentCheckOut,
     DocumentIds,
     DocumentOut,
     DocumentPageOut,
@@ -286,8 +288,10 @@ def outs(db, space: Space, items: list[versions.View], a: service.SpaceAccess,
     """Each document as the person sees it (the latest version, or the latest approved one)."""
     entries = metadata.entries(db, [v.doc for v in items if v.latest], space)
     people = docs.makers(db, {v.maker_id for v in items})
-    uploaded = {(r.document_id, r.number): r.created_at for r in db.scalars(select(SpaceDocumentVersion).where(
+    rows = {(r.document_id, r.number): r for r in db.scalars(select(SpaceDocumentVersion).where(
         SpaceDocumentVersion.document_id.in_([v.doc.id for v in items])))} if items else {}
+    uploaded = {k: r.created_at for k, r in rows.items()}
+    checks = doc_checks.space_checks(db, [r.id for r in rows.values()])
     decided = space_approvals.last_decisions(db, [v.doc for v in items if v.latest])
     deciders = docs.makers(db, {x.decided_by_id for x in decided.values()})
     out = []
@@ -298,6 +302,8 @@ def outs(db, space: Space, items: list[versions.View], a: service.SpaceAccess,
         by = deciders.get(last.decided_by_id) if last else None
         shown = entries.get(d.id, []) if v.latest else versions.entries_from_snapshot(v.snapshot)
         maker = people.get(v.maker_id)
+        row = rows.get((d.id, v.version))
+        check = checks.get(row.id) if row is not None else None
         out.append(DocumentOut(
             id=d.id, space_id=d.space_id, folder=d.folder, filename=v.filename, content_type=v.content_type,
             size_bytes=v.size_bytes, status=v.status, maker=maker.lan_id if maker else None,
@@ -311,6 +317,8 @@ def outs(db, space: Space, items: list[versions.View], a: service.SpaceAccess,
             last_decision=LastDecisionOut(decision=last.decision, comment=last.comment,
                                           decided_by=(by.display_name or by.lan_id) if by else None,
                                           decided_at=last.decided_at) if last else None,
+            check=DocumentCheckOut(status=check.status, score=check.score, grade=check.grade,
+                                   finished_at=check.finished_at) if check else None,
         ))
     return out
 

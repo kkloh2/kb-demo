@@ -20,6 +20,7 @@ from app.doc_checker import router as doc_checker_router
 from app.doc_checker import service as doc_checker
 from app.doc_checker import worker as doc_checker_worker
 from app.knowledge_bases import hooks as kb_hooks
+from app.spaces import hooks as space_hooks
 from app.knowledge_bases import router as kb_router
 from app.knowledge_bases import scheduler as kb_scheduler
 from app.marketplace import approvals as marketplace_approvals
@@ -70,6 +71,7 @@ async def _domain_error(_: Request, exc: DomainError) -> JSONResponse:
 # Wiring between features happens here, so features don't import each other in both directions.
 on_sign_in(record_sign_in)  # users: refuse inactive users; create or refresh the user record
 kb_hooks.on_synced(doc_checker.queue_kb)  # document checker: check new and changed synced files
+space_hooks.on_files_changed(doc_checker.queue_space)  # ... and each space document version's file
 approval_hooks.register(space_approvals.KIND_DEF)  # spaces: documents are approved by the space's checkers
 approval_hooks.register(marketplace_approvals.PUBLISH_KIND_DEF)  # the Admin group approves publishing
 approval_hooks.register(marketplace_approvals.SUBSCRIBE_KIND_DEF)  # an item's owners approve subscriptions
@@ -88,6 +90,7 @@ app.include_router(marketplace_router.router, prefix="/api")
 app.include_router(workflows_router.router, prefix="/api")
 app.include_router(doc_checker_router.router, prefix="/api")
 app.include_router(doc_checker_router.kb_router, prefix="/api")
+app.include_router(doc_checker_router.space_router, prefix="/api")
 
 
 @app.get("/api/health", tags=["meta"])

@@ -2,7 +2,7 @@ import { api, apiBlob } from "./http";
 
 export type CheckStatus = "PENDING" | "RUNNING" | "DONE" | "FAILED";
 
-/** One check of one file (an upload, or a knowledge base's synced file). */
+/** One check of one file (an upload, a knowledge base's synced file or a space document's version). */
 export interface Check {
   id: string;
   file_name: string;
@@ -88,6 +88,14 @@ const kbItem = (kbId: string, itemId: string) => `/knowledge-bases/${kbId}/items
 export const kbChecks = (t: string, kbId: string) => api<KbCheck[]>(t, `/knowledge-bases/${kbId}/checks`);
 export const kbItemCheck = (t: string, kbId: string, itemId: string) => api<CheckDetail>(t, kbItem(kbId, itemId));
 export const kbItemMarkdown = (t: string, kbId: string, itemId: string) => apiBlob(t, `${kbItem(kbId, itemId)}/markdown`);
+
+/** A space document's check: of the version the person sees (`published`: its latest approved one). */
+const spaceDoc = (spaceId: string, docId: string) => `/spaces/${spaceId}/documents/${docId}/check`;
+const onlyPublished = (published: boolean) => (published ? "?published=true" : "");
+export const spaceDocCheck = (t: string, spaceId: string, docId: string, published = false) =>
+  api<CheckDetail>(t, `${spaceDoc(spaceId, docId)}${onlyPublished(published)}`);
+export const spaceDocMarkdown = (t: string, spaceId: string, docId: string, published = false) =>
+  apiBlob(t, `${spaceDoc(spaceId, docId)}/markdown${onlyPublished(published)}`);
 
 /** Files the checker accepts. */
 export const ACCEPT = ".pdf,.pptx,.pptm";

@@ -5,12 +5,16 @@
                                            and neither it nor the result is stored
     queue_kb(kb_id)                   after a knowledge base's sync: queue its new and changed files,
                                       drop the checks of files that are gone (hooks.on_synced)
+    queue_space(document_ids)         after an upload or restore in a space: queue each version whose
+                                      file hasn't been checked (None: every space document, at start-up)
     claim() / process(check_id)       the worker takes the next PENDING check and runs it
     run_pending()                     run every waiting check now, one after another (tests, tools)
     recover()                         at start-up: checks left RUNNING by a stopped server go back to PENDING
 
 A knowledge base file is read straight from the knowledge base's staging folder, and checked again
-only when its content (cTag) changes; its result stays in doc_check.
+only when its content (cTag) changes; its result stays in doc_check. A space document's version is
+read from the space's file store and checked again only when its file (sha256) changes, which only
+happens to a draft or changes-requested version: approvers see the check of the file they decide on.
 """
 
 import json
@@ -34,6 +38,7 @@ from app.doc_checker import runner
 from app.doc_checker.models import CheckStatus, DocCheck, Source
 from app.knowledge_bases.models import KbItem, KnowledgeBase
 from app.knowledge_bases.storage import StagingArea
+from app.spaces.models import SpaceDocument, SpaceDocumentVersion
 from app.users import access
 from app.users.catalog import SystemCode
 from app.users.models import HierarchyNode, User
@@ -153,6 +158,66 @@ def require_kb_check(db: Session, kb_id: uuid.UUID, item_id: str) -> DocCheck:
     return check
 
 
+# --------------------------------------------------------------------------- spaces
+
+
+def queue_space(document_ids: list[uuid.UUID] | None = None) -> int:
+    """Queue a check for each version of these documents (None: every document in every space)
+    whose PDF or PowerPoint file hasn't been checked yet, or has changed since. Discarded versions
+    are left alone. Returns how many were queued."""
+    queued = 0
+    with new_session() as db:
+        q = (select(SpaceDocumentVersion).join(SpaceDocument, SpaceDocument.id == SpaceDocumentVersion.document_id)
+             .where(SpaceDocument.deleted_at.is_(None), SpaceDocumentVersion.discarded_at.is_(None),
+                    SpaceDocumentVersion.storage_path != ""))
+        if document_ids is not None:
+            if not document_ids:
+                return 0
+            q = q.where(SpaceDocumentVersion.document_id.in_(set(document_ids)))
+        found = list(db.scalars(q))
+        existing = {c.space_version_id: c for c in db.scalars(
+            select(DocCheck).where(DocCheck.space_version_id.in_([v.id for v in found])))} if found else {}
+        for v in found:
+            kind = runner.file_type(v.filename)
+            check = existing.get(v.id)
+            if kind is None:
+                if check is not None:  # restored over by a file the checker doesn't read
+                    db.delete(check)
+                continue
+            if check is not None:
+                check.file_name, check.size = v.filename, v.size_bytes
+                if check.version_tag == v.content_hash:
+                    continue  # this file was checked already (or is waiting): keep the result
+                _reset(check)
+            else:
+                check = DocCheck(id=uuid7(), source=Source.SPACE, space_version_id=v.id, file_name=v.filename,
+                                 size=v.size_bytes)
+                db.add(check)
+            check.file_type, check.version_tag, check.status = kind, v.content_hash, CheckStatus.PENDING
+            check.created_at = utcnow()
+            queued += 1
+        db.commit()
+    if queued:
+        from app.doc_checker import worker
+
+        worker.notify()
+    return queued
+
+
+def space_checks(db: Session, version_ids: list[uuid.UUID]) -> dict[uuid.UUID, DocCheck]:
+    """The checks of these space document versions, by version id."""
+    if not version_ids:
+        return {}
+    return {c.space_version_id: c for c in db.scalars(select(DocCheck).where(DocCheck.space_version_id.in_(version_ids)))}
+
+
+def require_space_check(db: Session, version_id: uuid.UUID) -> DocCheck:
+    check = db.scalar(select(DocCheck).where(DocCheck.space_version_id == version_id))
+    if check is None:
+        raise NotFound("This file hasn't been checked.")
+    return check
+
+
 # --------------------------------------------------------------------------- running checks
 
 
@@ -188,8 +253,8 @@ def process(check_id: uuid.UUID) -> None:
         if check is None or check.status != CheckStatus.RUNNING:
             return
         token = check.started_at
-        found = _kb_file(db, check)
-        if found is None:  # the file or the knowledge base is gone, or it changed again: nothing to check
+        found = _space_file(db, check) if check.source == Source.SPACE else _kb_file(db, check)
+        if found is None:  # the file or where it lives is gone, or it changed again: nothing to check
             db.delete(check)
             db.commit()
             return
@@ -217,6 +282,16 @@ def _kb_file(db: Session, check: DocCheck) -> tuple[Path, str] | None:
         return None
     path = StagingArea(kb.staging_path).path(item.path)
     return (path, item.name) if path.is_file() else None
+
+
+def _space_file(db: Session, check: DocCheck) -> tuple[Path, str] | None:
+    from app.spaces.documents import files_dir  # spaces' storage; kept late like the other spaces lookups
+
+    v = db.get(SpaceDocumentVersion, check.space_version_id)
+    if v is None or not v.storage_path or v.content_hash != check.version_tag:
+        return None
+    path = files_dir() / v.storage_path
+    return (path, v.filename) if path.is_file() else None
 
 
 def _finish(db: Session, check: DocCheck, outcome: runner.Outcome) -> None:

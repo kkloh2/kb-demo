@@ -23,7 +23,7 @@ from app.audit import service as audit
 from app.core.config import BACKEND_DIR, get_settings
 from app.core.errors import Conflict, InvalidRequest, NotFound
 from app.db.base import utcnow
-from app.spaces import metadata, service, versions
+from app.spaces import hooks, metadata, service, versions
 from app.spaces.models import DocumentStatus, Space, SpaceDocument, SpaceDocumentVersion
 from app.spaces.service import SpaceAccess
 from app.users.catalog import P
@@ -241,6 +241,7 @@ def upload(db: Session, user: User, space_id: uuid.UUID, files: list[IncomingFil
         for path in written:
             shutil.rmtree(path.parent, ignore_errors=True)
         raise
+    hooks.run_files_changed([u.doc.id for u, _ in done])
     return [u for u, _ in done]
 
 
@@ -315,6 +316,7 @@ def discard_version(db: Session, user: User, space_id: uuid.UUID, document_id: u
     _audit(db, "space.document_version_discarded", user, node, space, "space_document", doc.id,
            filename=doc.filename, discarded=gone, now_latest=now)
     db.commit()
+    hooks.run_files_changed([doc.id])
     return doc
 
 
@@ -327,6 +329,7 @@ def restore_version(db: Session, user: User, space_id: uuid.UUID, document_id: u
     _audit(db, "space.document_version_restored", user, node, space, "space_document", doc.id,
            filename=doc.filename, restored=number, as_version=v.number)
     db.commit()
+    hooks.run_files_changed([doc.id])
     return doc
 
 

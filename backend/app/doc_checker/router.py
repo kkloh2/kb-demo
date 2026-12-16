@@ -10,6 +10,13 @@ Knowledge bases' files are checked in the background after each sync (service.qu
     GET  /api/knowledge-bases/{id}/items/{item_id}/check          knowledge_bases.view   one file's check, with its report
     GET  /api/knowledge-bases/{id}/items/{item_id}/check/markdown knowledge_bases.view   its extracted text
 
+A space's documents are checked in the background after each upload, restore or discard
+(service.queue_space): each version once, and again if a draft's file is replaced. The report is
+of the version the person sees, so a checker deciding on a submission sees the submitted file's:
+
+    GET  /api/spaces/{id}/documents/{doc}/check            spaces.view, or admin   its check, with its report (?published)
+    GET  /api/spaces/{id}/documents/{doc}/check/markdown   spaces.view, or admin   its extracted text (?published)
+
 Everyone who has signed in may use the document checker: the EVERYONE group holds its USER role
 (catalog.py, everyone_role).
 """
@@ -28,12 +35,17 @@ from app.doc_checker import service
 from app.doc_checker.models import DocCheck
 from app.doc_checker.schemas import CheckDetailOut, CheckResultOut, KbCheckOut
 from app.knowledge_bases import service as kb_service
+from app.spaces import documents as space_docs
+from app.spaces import versions as space_versions
+from app.spaces.router import ROOT as SPACES_ROOT
+from app.spaces.router import SPACE
 from app.users import service as users
 from app.users.authorization import Can, Param, Root
 from app.users.catalog import P, SystemCode
 
 router = APIRouter(prefix="/doc-checker", tags=["document checker"])
 kb_router = APIRouter(prefix="/knowledge-bases", tags=["document checker"])
+space_router = APIRouter(prefix="/spaces", tags=["document checker"])
 ROOT = Root(SystemCode.DOC_CHECKER)
 KB = Param("kb_id", to_node=kb_service.node_of)
 KB_ROOT = Root(SystemCode.KNOWLEDGE_BASES)  # its administrators see every knowledge base
@@ -102,3 +114,30 @@ def kb_item_check(kb_id: uuid.UUID, item_id: str, db: Db) -> CheckDetailOut:
 def kb_item_markdown(kb_id: uuid.UUID, item_id: str, db: Db) -> Response:
     kb_service.require_kb(db, kb_id)
     return _markdown(service.require_kb_check(db, kb_id, item_id))
+
+
+# --------------------------------------------------------------------------- spaces
+
+
+def _space_check(db, lan_id: str, space_id: uuid.UUID, document_id: uuid.UUID, published: bool) -> DocCheck:
+    """The check of the version the person sees (as get_document shows it)."""
+    _, _, view, _ = space_docs.get_view(db, users.actor(db, lan_id), space_id, document_id, published)
+    return service.require_space_check(db, space_versions.get_version(db, view.doc, view.version).id)
+
+
+@space_router.get("/{space_id}/documents/{document_id}/check", response_model=CheckDetailOut,
+                  responses={**DENIED, **MISSING})
+@Can(P.SPACE_CREATE, at=SPACES_ROOT)
+@Can(P.SPACE_VIEW, at=SPACE)
+def space_document_check(space_id: uuid.UUID, document_id: uuid.UUID, db: Db, p: CurrentUser,
+                         published: bool = False) -> CheckDetailOut:
+    return _detail(_space_check(db, p.lan_id, space_id, document_id, published))
+
+
+@space_router.get("/{space_id}/documents/{document_id}/check/markdown", response_class=Response,
+                  responses={**DENIED, **MISSING})
+@Can(P.SPACE_CREATE, at=SPACES_ROOT)
+@Can(P.SPACE_VIEW, at=SPACE)
+def space_document_markdown(space_id: uuid.UUID, document_id: uuid.UUID, db: Db, p: CurrentUser,
+                            published: bool = False) -> Response:
+    return _markdown(_space_check(db, p.lan_id, space_id, document_id, published))
