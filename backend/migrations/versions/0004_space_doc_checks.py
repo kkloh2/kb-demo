@@ -20,7 +20,7 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    with op.batch_alter_table('doc_check', schema=None, recreate='always') as batch_op:
+    with op.batch_alter_table('doc_check', schema=None) as batch_op:
         batch_op.add_column(sa.Column('space_version_id', sa.Uuid(), nullable=True))
         batch_op.drop_constraint('ck_doc_check_source', type_='check')
         batch_op.create_check_constraint('ck_doc_check_source', "source IN ('UPLOAD', 'KB', 'SPACE')")
@@ -32,7 +32,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DELETE FROM doc_check WHERE source = 'SPACE'")
-    with op.batch_alter_table('doc_check', schema=None, recreate='always') as batch_op:
+    with op.batch_alter_table('doc_check', schema=None) as batch_op:
         batch_op.drop_constraint('fk_doc_check_space_version_id_space_document_version', type_='foreignkey')
         batch_op.drop_constraint('uq_doc_check_space_version', type_='unique')
         batch_op.drop_constraint('ck_doc_check_space', type_='check')
